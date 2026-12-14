@@ -11,6 +11,7 @@ mod lint;
 mod mentions;
 mod par;
 mod parse;
+mod relink;
 mod search;
 mod tags;
 
@@ -29,6 +30,7 @@ pub use parse::{
     FrontmatterError, LinkResolver, PageRef, WIKILINK_RE, WikiLink, WikiPage, frontmatter_length,
     load_yaml, parse_wiki_page,
 };
+pub use relink::relink_after_rename;
 pub use search::{
     DEFAULT_LIMIT, SearchHit, SearchablePage, search_pages, search_vault, tokenize_query,
 };

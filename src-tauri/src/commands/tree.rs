@@ -60,17 +60,21 @@ fn commit_change(state: &AppState, dir: &std::path::Path, paths: &[&str], messag
     }
 }
 
-/// 이름 바꾸기·옮기기 — 자리가 바뀌었으면 옛 자리와 새 자리를 한 커밋으로 남기고 트리에 알린다
-fn relocated(state: &AppState, dir: &std::path::Path, verb: &str, rel: &str, next: &str) {
+/// 이름 바꾸기·옮기기 — 자리가 바뀌었으면 옛 자리·새 자리·링크를 고친 문서를 한 커밋으로 남기고 트리에 알린다
+fn relocated(
+    state: &AppState,
+    dir: &std::path::Path,
+    verb: &str,
+    rel: &str,
+    next: &str,
+    relinked: &[String],
+) {
+    let mut paths: Vec<&str> = vec![rel, next];
+    paths.extend(relinked.iter().map(String::as_str));
     if next != rel {
-        commit_change(
-            state,
-            dir,
-            &[rel, next],
-            &format!("edit: {verb} {rel} -> {next}"),
-        );
+        commit_change(state, dir, &paths, &format!("edit: {verb} {rel} -> {next}"));
     }
-    changed(state, &[rel, next]);
+    changed(state, &paths);
 }
 
 /// 폴더는 감시가 알리지 않는다(확장자 없는 경로) — 트리가 다시 읽게 알린다
@@ -125,7 +129,16 @@ pub fn vault_rename_entry(
     busy(&state, &dir)?;
     let _guard = state.vault_git_lock();
     let next = doki_vault::rename_entry(&dir, &rel, &name, name_has_ext).map_err(refused)?;
-    relocated(&state, &dir, "rename", &rel, &next);
+    // 다른 문서의 링크가 새 이름을 가리키게 — 실패해도 이름 바꾸기는 이미 됐으니 기록만 남긴다
+    let relinked = if next == rel {
+        Vec::new()
+    } else {
+        doki_wiki::relink_after_rename(&dir, &rel, &next).unwrap_or_else(|err| {
+            crate::doki_warn!("could not update links after renaming {rel}: {err}");
+            Vec::new()
+        })
+    };
+    relocated(&state, &dir, "rename", &rel, &next, &relinked);
     Ok(next)
 }
 
@@ -140,7 +153,7 @@ pub fn vault_move_entry(
     busy(&state, &dir)?;
     let _guard = state.vault_git_lock();
     let next = doki_vault::move_entry(&dir, &rel, &to_folder).map_err(refused)?;
-    relocated(&state, &dir, "move", &rel, &next);
+    relocated(&state, &dir, "move", &rel, &next, &[]);
     Ok(next)
 }
 
