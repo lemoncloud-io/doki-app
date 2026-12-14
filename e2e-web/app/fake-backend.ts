@@ -16,6 +16,7 @@ import type {
   WikiListEntry_Serialize
 } from '../../src/shared/ipc/bindings'
 import { searchPages } from '../../src/shared/wiki/search'
+import { inlineTags, tagIndex } from '../../src/shared/wiki/tags'
 import { DEMO_VAULT_DIR, demoAnswer, demoDraft, demoFiles, type DemoLang } from './demo-vault'
 
 type Commands = typeof commands
@@ -156,6 +157,16 @@ export const installFakeBackend = (params: URLSearchParams): void => {
   const worldName: WorldName = params.get('world') === 'ready' ? 'ready' : 'fresh'
   const w = worldName === 'ready' ? readyWorld() : freshWorld()
   // ?demo=en|ko — README 스크린샷용 데모 보관함(demo-vault.ts)과 승인을 기다리는 초안 하나
+  // ?tableStakes — 태그가 달린 문서 둘과 keep-page 의 옛 버전 둘(태그 목록·문서 기록 spec)
+  const versions = new Map<string, { rev: string; author: string; text: string }[]>()
+  if (worldName === 'ready' && params.has('tableStakes')) {
+    w.files.set('wiki/tagged-a.md', '# Tagged A\n\n#e2e-tag 를 단 첫 문서.\n')
+    w.files.set('wiki/tagged-b.md', '# Tagged B\n\n#e2e-tag 를 단 둘째 문서.\n')
+    versions.set('wiki/keep-page.md', [
+      { rev: 'b'.repeat(40), author: 'Hana', text: '# Keep page\n\n두 번째 버전 글.\n' },
+      { rev: 'a'.repeat(40), author: 'Doki', text: '# Keep page\n\n첫 버전 글.\n' }
+    ])
+  }
   const demoParam = params.get('demo')
   const demo: DemoLang | null = demoParam === 'en' || demoParam === 'ko' ? demoParam : null
   if (demo !== null && w.vaultDir !== null) {
@@ -523,7 +534,10 @@ export const installFakeBackend = (params: URLSearchParams): void => {
     wikiListPages: () => wikiPages(),
     wikiListGraphPages: () =>
       wikiPages().map(({ rel, slug, frontmatter, links }) => ({ rel, slug, frontmatter, links })),
-    wikiListTags: () => [],
+    wikiListTags: () =>
+      tagIndex(
+        wikiPages().map((p) => ({ rel: p.rel, tags: inlineTags(w.files.get(p.rel) ?? '') }))
+      ),
     wikiCheckboxCounts: () => ({}),
     wikiReadPage: (a) => {
       const text = w.files.get(String(arg(a, 'rel'))) ?? ''
@@ -532,8 +546,23 @@ export const installFakeBackend = (params: URLSearchParams): void => {
     wikiGetEditLock: () => null,
     wikiLint: () => ({ structure: [], verify: { status: 'pass' } }),
     lintAiPages: () => [...w.files.keys()].filter((rel) => rel.startsWith('wiki/')).length,
-    wikiDocHistory: () => ({
-      versions: [],
+    wikiWritePage: (a) => {
+      const text = String(arg(a, 'text'))
+      w.files.set(String(arg(a, 'rel')), text)
+      return { hash: hashOf(text) }
+    },
+    wikiDocAt: (a) => {
+      const rel = String(arg(a, 'rel'))
+      const rev = String(arg(a, 'rev'))
+      return versions.get(rel)?.find((v) => v.rev === rev)?.text ?? ''
+    },
+    wikiDocHistory: (a) => ({
+      versions: (versions.get(String(arg(a, 'rel'))) ?? []).map((v, at) => ({
+        rev: v.rev,
+        kind: 'person' as const,
+        author: v.author,
+        date: new Date(Date.UTC(2026, 11, 10 - at)).toISOString()
+      })),
       recorded: true,
       truncated: false,
       labelsPartial: false
@@ -541,6 +570,13 @@ export const installFakeBackend = (params: URLSearchParams): void => {
     wikiUnlinkedMentions: () => [],
     searchWiki: (a) => {
       const q = String(arg(a, 'query') ?? '').toLowerCase()
+      // "#태그" 검색 — 그 태그를 단 문서
+      if (q.startsWith('#'))
+        return wikiPages()
+          .filter((p) =>
+            inlineTags(w.files.get(p.rel) ?? '').some((t) => t.toLowerCase() === q.slice(1))
+          )
+          .map((p) => ({ rel: p.rel, title: p.title, score: 1, snippet: p.title }))
       if (demo !== null)
         return searchPages(
           wikiPages().map((p) => ({

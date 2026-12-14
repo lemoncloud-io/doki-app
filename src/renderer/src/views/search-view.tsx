@@ -37,7 +37,9 @@ const Highlight = ({ text, query }: { text: string; query: string }): React.JSX.
 
 export const SearchView = (): React.JSX.Element => {
   const t = useT()
-  const [query, setQuery] = useState('')
+  // 태그를 눌러 처음 마운트될 때 이미 와 있는 질의도 입력칸에 채운다
+  const searchRequest = useWorkbench((s) => s.searchRequest)
+  const [query, setQuery] = useState(searchRequest?.query ?? '')
   const { hits, hitsFor, searched, error, pending, run: runSearch, schedule } = useWikiSearch()
   const openPeek = useWorkbench((s) => s.openPeek)
   const openFile = useWorkbench((s) => s.openFile)
@@ -53,7 +55,6 @@ export const SearchView = (): React.JSX.Element => {
   }, [active])
 
   // ⌘K 의 "본문에서 찾기" 가 넘긴 질의
-  const searchRequest = useWorkbench((s) => s.searchRequest)
   const [seenRequest, setSeenRequest] = useState(searchRequest)
   if (searchRequest !== seenRequest) {
     setSeenRequest(searchRequest)
