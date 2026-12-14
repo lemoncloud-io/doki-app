@@ -170,7 +170,7 @@ account), and installs either one for you on the first run. You pick the model a
 
 ### Is it free?
 
-Yes. Doki is open source under the Apache 2.0 license. The AI runs on your own Claude or Codex account, and this project
+Yes. Doki is open source under the Apache 2.0 license. The AI runs on your own Claude or ChatGPT account, and this project
 charges nothing.
 
 ### Where does my data live?
