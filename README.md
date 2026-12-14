@@ -87,6 +87,7 @@ Growth replay redraws the graph from the first page to today along the links you
 - A five-step first run: what you want to organize, connecting an AI, GitHub sign-in (optional), creating a vault and putting it on GitHub. If you're signed in, Doki makes you a private `doki` repository from the starter template.
 - Open a Markdown folder you already have, or turn it into a vault. Doki doesn't change your existing files.
 - The starter vault includes `areas/` (daily notes, weekly reports, ideas) with templates. `private/` is ignored by git, so it is never committed or shared.
+- Open today's note in one step: `⌘D` (Ctrl+D on Windows) or the command palette. Doki opens `areas/daily/YYYY-MM-DD.md`, creating it from the daily-note template if it isn't there yet.
 - The Help menu has a usage guide, a seven-card tour, a shortcut sheet and a way to report a problem.
 
 **Sources and drafts**

@@ -29,6 +29,15 @@ describe('commands — test: commands.ts', () => {
     expect(ids).not.toContain('tab-last')
   })
 
+  it('table-stakes: 오늘 노트 바로 열기 — ⌘D 명령이 표에 있고 글 고치는 중에는 양보한다', () => {
+    expect(commandForKey('KeyD', false)?.id).toBe('today-note')
+    const today = COMMANDS.find((c) => c.id === 'today-note')!
+    const state = useWorkbench.getState()
+    expect(today.when?.(state, { editing: true, textarea: false })).toBe(false)
+    useWorkbench.setState({ view: 'doc', selectedPage: null, paletteOpen: false, editing: null })
+    expect(availableCommands(useWorkbench.getState()).map((c) => c.id)).toContain('today-note')
+  })
+
   it('묻기는 동작을 풀어 쓴 이름이다 — 팔레트 행도 같은 이름', () => {
     expect(COMMANDS.find((c) => c.id === 'ask')?.label).toBe('채팅 입력칸으로 가기')
   })

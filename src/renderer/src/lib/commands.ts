@@ -4,6 +4,7 @@
 // Mod 는 macOS ⌘, 그 밖은 Ctrl. Alt 를 더한 것은 탭 — Mod+T 는 어느 명령에도 묶지 않는다.
 // Mod+, 는 설정. Mod+W 는 이 탭 닫기 — main 이 기본 메뉴의 창 닫기보다 먼저 가로챈다(메뉴에 닫기를 두지 않는다).
 import { randomPage } from './random-page'
+import { openTodayNote } from './today-note'
 import type { WorkbenchState } from '../store/workbench'
 import { getT } from './i18n'
 
@@ -70,6 +71,17 @@ export const COMMANDS: Command[] = [
       const rel = randomPage(wikiRels(s), s.selectedPage)
       if (rel !== null) s.navigate(rel)
     }
+  },
+  {
+    id: 'today-note',
+    get label() {
+      return getT().commands.todayNote
+    },
+    shortcut: { code: 'KeyD' },
+    keys: `${MOD}D`,
+    // 글을 고치는 중이면 양보한다 — 편집기의 ⌘D(다음 일치 고르기)를 가로채지 않는다
+    when: noEdit,
+    run: (s) => void openTodayNote(s)
   },
   {
     id: 'ask',

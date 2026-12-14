@@ -2,6 +2,7 @@
 export const commands = {
   palette: '문서 찾아 열기',
   paletteCommands: '명령 팔레트',
+  todayNote: '오늘 노트 열기',
   randomPage: '아무 위키 페이지나 열기',
   ask: '채팅 입력칸으로 가기',
   chatToggle: '채팅 칸 여닫기',
