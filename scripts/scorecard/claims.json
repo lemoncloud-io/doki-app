@@ -1,0 +1,56 @@
+{
+  "coreFlow": {
+    "자료 넣기": [
+      "e2e:sources.spec.ts::자료 넣기 — 주소로 넣으면 넣었다고 말하고 주소 칸을 비운다"
+    ],
+    "위키화": [
+      "e2e:ingest-live.spec.ts::위키 초안 — 지금 단계를 누르면 자료별 형편과 AI가 쓰는 글이 실시간으로 보인다"
+    ],
+    "페이지별 승인": [
+      "e2e:wikify.spec.ts::위키화 → 승인 — 초안 둘 중 하나를 거절하고 확정하면 하나만 위키에 들어간다"
+    ],
+    "전부 승인": [],
+    "거절하면 되돌림": [],
+    "채팅 질문": [
+      "e2e:chat.spec.ts::채팅 — 질문 한 턴에 흘러온 답과 참고한 페이지가 보인다"
+    ],
+    "검색": [
+      "e2e:search-return.spec.ts::검색 — 결과를 옆 칸에서 열었다 닫으면 초점이 그 결과로 돌아온다"
+    ],
+    "그래프": [],
+    "점검": []
+  },
+  "readme": {
+    "Add text, URLs, PDF, HWP/HWPX, Word, Excel and PowerPoint. Clip the page you're viewing in a web tab.": [
+      "e2e:sources.spec.ts::자료 넣기 — 주소로 넣으면 넣었다고 말하고 주소 칸을 비운다"
+    ],
+    "While the AI writes a draft, you can follow each source's progress and read the text as it appears.": [
+      "e2e:ingest-live.spec.ts::위키 초안 — 지금 단계를 누르면 자료별 형편과 AI가 쓰는 글이 실시간으로 보인다"
+    ],
+    "BM25 keyword search with partial matching for Korean. Filter by tag and file type.": [
+      "e2e:search-return.spec.ts::검색 — 결과를 옆 칸에서 열었다 닫으면 초점이 그 결과로 돌아온다"
+    ],
+    "The chat is always on the right (⌘J). Each conversation keeps its AI session open, so it remembers what you said before.": [
+      "e2e:chat.spec.ts::채팅 — 질문 한 턴에 흘러온 답과 참고한 페이지가 보인다"
+    ],
+    "When an answer writes files, a card lets you review each change and undo it. Tools outside the allowed scope ask you first.": [
+      "e2e:chat.spec.ts::채팅 — 파일을 고치려 하면 승인 카드가 뜨고, 허용하면 카드가 닫히고 답이 이어진다"
+    ],
+    "A five-step first run: what you want to organize, connecting an AI, GitHub sign-in (optional), creating a vault and putting it on GitHub. If you're signed in, Doki makes you a private `doki` repository from the starter template.": [
+      "e2e:start.spec.ts::첫 실행 — AI 프로그램 설치 → 로그인 안내 → 보관함 만들기까지 시작하기가 끝난다"
+    ],
+    "The Help menu has a usage guide, a seven-card tour, a shortcut sheet and a way to report a problem.": [
+      "e2e:tour.spec.ts::사용 안내에서 소개 투어를 열어 끝까지 넘기고 닫는다"
+    ],
+    "Select text in a document and send it to the chat as a quote.": [
+      "e2e:chat-turn.spec.ts::문서에서 고른 글을 채팅에 실으면 입력칸 위에 칩으로 선다"
+    ],
+    "Open tools your vault declares, such as a vault viewer, from the chat or from **Mini apps** in the sidebar (shown only when the vault has some). Apps inside a tool get their own buttons. Doki shows the command and asks once, then opens the tool in its own window.": [
+      "e2e:launch.spec.ts::the composer offers a declared tool and opens it after the run confirmation"
+    ],
+    "Tabs, side-by-side split, web tabs, tags, and a Focus mode that hides everything but the document.": [
+      "e2e:split-pane.spec.ts::분할한 두 칸은 따로 스크롤된다",
+      "e2e:doc-menu.spec.ts::전환은 문서 화면에서만 서고, 문서만 보기 중에도 남아 기본으로 나올 수 있다"
+    ]
+  }
+}
