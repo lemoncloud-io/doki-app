@@ -33,19 +33,21 @@ export const openTodayNote = async (
   const name = todayName(now)
   const rel = todayRel(now)
   const have = await window.api.readWikiPage(rel)
-  if (!('error' in have)) {
+  // 비어 있는 노트는 지난번에 저장이 막혀 남은 것이다 — 양식을 다시 채운다
+  if (!('error' in have) && have.text.trim() !== '') {
     s.openFile(rel)
     return { rel }
   }
 
-  const made = await createInDaily(name)
+  const made = 'error' in have ? await createInDaily(name) : { rel }
   if ('error' in made) return made
   const tpl = await window.api.readWikiPage(TEMPLATE)
   const text = 'error' in tpl ? `# ${name}\n` : fillTemplate(tpl.text, { title: name, now })
-  const fresh = await window.api.readWikiPage(made.rel)
+  const fresh = 'error' in have ? await window.api.readWikiPage(made.rel) : have
   const saved =
     'error' in fresh ? fresh : await window.api.writeWikiPage(made.rel, text, fresh.hash)
   await s.refreshTree()
+  // 저장이 막혀도 연다 — 편집기가 막힌 까닭을 보이고, 다음 부름이 빈 노트를 다시 채운다
   s.openFile(made.rel)
   return 'error' in saved ? saved : { rel: made.rel }
 }

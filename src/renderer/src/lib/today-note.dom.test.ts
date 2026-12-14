@@ -73,6 +73,18 @@ describe('오늘 노트', () => {
     expect(files['areas/daily/2026-12-14.md']).toBe('# 2026-12-14\n')
   })
 
+  it('table-stakes: 오늘 노트 바로 열기 — 저장이 막혀 빈 노트가 남아도 다음에 양식을 채운다', async () => {
+    const files = { 'templates/daily-note.md': TEMPLATE } as Record<string, string>
+    const api = install(files, ['areas/daily'])
+    api.writeWikiPage.mockResolvedValueOnce({ error: 'locked' })
+    const s = state()
+    expect(await openTodayNote(s, NOW)).toEqual({ error: 'locked' })
+    expect(files['areas/daily/2026-12-14.md']).toBe('')
+    expect(await openTodayNote(s, NOW)).toEqual({ rel: 'areas/daily/2026-12-14.md' })
+    expect(files['areas/daily/2026-12-14.md']).toContain('# 2026-12-14')
+    expect(api.createVaultNote).toHaveBeenCalledTimes(1)
+  })
+
   it('table-stakes: 오늘 노트 바로 열기 — areas/daily 폴더가 없으면 만들고 이어 간다', async () => {
     const files: Record<string, string> = {}
     const folders: string[] = []
