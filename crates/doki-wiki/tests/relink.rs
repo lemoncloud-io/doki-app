@@ -17,7 +17,7 @@ fn get(dir: &Path, rel: &str) -> String {
 /// 이름 바꾸기는 호출 쪽 일 — 여기서는 파일을 먼저 옮기고 링크 고침만 부른다
 fn rename(dir: &Path, old: &str, new: &str) -> Vec<String> {
     fs::rename(dir.join(old), dir.join(new)).unwrap();
-    relink_after_rename(dir, old, new).unwrap()
+    relink_after_rename(dir, old, new).unwrap().edited
 }
 
 #[test]

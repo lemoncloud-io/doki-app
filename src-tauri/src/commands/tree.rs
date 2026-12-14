@@ -133,10 +133,20 @@ pub fn vault_rename_entry(
     let relinked = if next == rel {
         Vec::new()
     } else {
-        doki_wiki::relink_after_rename(&dir, &rel, &next).unwrap_or_else(|err| {
-            crate::doki_warn!("could not update links after renaming {rel}: {err}");
-            Vec::new()
-        })
+        match doki_wiki::relink_after_rename(&dir, &rel, &next) {
+            Ok(done) => {
+                if let Some(err) = &done.error {
+                    crate::doki_warn!(
+                        "could not finish updating links after renaming {rel}: {err}"
+                    );
+                }
+                done.edited
+            }
+            Err(err) => {
+                crate::doki_warn!("could not update links after renaming {rel}: {err}");
+                Vec::new()
+            }
+        }
     };
     relocated(&state, &dir, "rename", &rel, &next, &relinked);
     Ok(next)

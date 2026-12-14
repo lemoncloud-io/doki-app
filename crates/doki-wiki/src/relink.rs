@@ -1,6 +1,6 @@
 //! 이름 바꾼 뒤 링크 고침 — 문서·폴더 이름을 바꾸면 다른 문서가 그것을 가리키던 `[[위키링크]]`·상대 마크다운 링크를
 //! 새 이름으로 바꾼다(Obsidian 기본 동작). 위키링크 규칙은 `src/shared/wiki/merge-pages.ts` `rewriteLinks` 와 같다:
-//! `#제목`·`|별칭`·`![[…]]` 는 그대로, 코드 블록·인라인 코드·URL·마크다운 링크 안은 건드리지 않는다.
+//! `#제목`·`|별칭` 은 그대로(`![[…]]` 임베드는 링크처럼 고친다), 코드 블록·인라인 코드·URL·마크다운 링크 안은 건드리지 않는다.
 //! ui-hangul-ignore: 개발자 주석
 
 use std::collections::HashMap;
@@ -59,7 +59,11 @@ fn relative(from_dir: &str, to: &str) -> String {
     let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
     let mut parts: Vec<&str> = vec![".."; from.len() - common];
     parts.extend(&to[common..]);
-    parts.join("/")
+    if parts.is_empty() {
+        ".".into()
+    } else {
+        parts.join("/")
+    }
 }
 
 fn dir_of(rel: &str) -> &str {
@@ -208,9 +212,16 @@ fn rewrite_md_links(text: &str, doc: &Doc, old: &str, new: &str) -> Option<Strin
     changed.then(|| lines.join("\n"))
 }
 
+/// 링크 고침 결과 — 쓰다 실패해도 그때까지 고친 문서는 `edited` 에 남아 호출 쪽이 커밋할 수 있다
+#[derive(Debug)]
+pub struct Relinked {
+    pub edited: Vec<String>,
+    pub error: Option<io::Error>,
+}
+
 /// 이름 바꾸기(`old_rel` → `new_rel`, 문서·폴더)가 끝난 뒤 불러, 다른 문서의 링크를 새 이름으로 고친다.
 /// 돌려주는 것은 고친 문서의 보관함 상대경로(바꾼 뒤 자리) — 커밋·알림에 쓴다. `private/` 는 건드리지 않는다
-pub fn relink_after_rename(vault: &Path, old_rel: &str, new_rel: &str) -> io::Result<Vec<String>> {
+pub fn relink_after_rename(vault: &Path, old_rel: &str, new_rel: &str) -> io::Result<Relinked> {
     let docs: Vec<Doc> = vault_doc_paths(vault)?
         .into_iter()
         .filter(|(_, rel)| !rel.starts_with("private/"))
@@ -263,9 +274,17 @@ pub fn relink_after_rename(vault: &Path, old_rel: &str, new_rel: &str) -> io::Re
             next = done;
         }
         if next != text {
-            fs::write(&full, next)?;
+            if let Err(err) = fs::write(&full, next) {
+                return Ok(Relinked {
+                    edited,
+                    error: Some(err),
+                });
+            }
             edited.push(doc.rel.clone());
         }
     }
-    Ok(edited)
+    Ok(Relinked {
+        edited,
+        error: None,
+    })
 }
