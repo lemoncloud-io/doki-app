@@ -24,6 +24,7 @@ pnpm test:e2e         # 웹 e2e — 렌더러를 브라우저(Chrome)에서 가�
 pnpm test:e2e:stray   # 스위트 뒤 남은 e2e dev 서버 수 — 0 이어야 한다
 pnpm gen:bindings     # Rust 명령 → src/shared/ipc/bindings.ts 생성(tauri-specta)
 pnpm check:bindings   # 생성물이 최신인지 — 명령·타입을 바꾼 PR 은 gen:bindings 결과를 같이 커밋한다
+node scripts/scorecard.mjs   # 팀 목표 점수표(5축 gaps) — --only <축> 가능. 정본은 team.sh goal measure
 node scripts/fetch-git.mjs   # 번들 git 받기(src-tauri/resources/git, 커밋하지 않는다) — Rust 테스트 전에
 cargo test --workspace       # 크레이트·src-tauri 테스트
 cargo run --release -p doki-wiki --example search_bench   # 검색·문서 목록 측정(합성 보관함 1,000·3,000문서)
@@ -31,6 +32,8 @@ cargo run --release -p doki-vault --example watch_start_bench   # 보관함 감�
 cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check
 pnpm exec tauri build        # 설치본 — 릴리스 절차는 docs/RELEASE.md
 ```
+
+scale 예산은 `docs/perf/*.md` 안의 언어 태그 `scorecard-budget` 코드 펜스에 `키: 숫자` 한 줄씩(키 예: `search.list_docs.n1000.cold_ms`, `search.search_docs.n1000.median_ms`, `graph.idle_frame_median_ms`, `graph.idle_draw_calls_points_links`). 없거나 비면 그 칸은 gap. 그래프는 `/tmp/doki-graph-perf`(또는 `DOKI_GRAPH_PERF_OUT`) 실측이 없으면 gap 사유 `실측 없음 — Tauri 창 필요`.
 
 PR 검사는 `.github/workflows/ci.yml`(macOS 두 러너가 나란히: lint·typecheck·test·build:web·check:entry / 웹 e2e)과 `rust.yml`(macOS·Windows: fmt·clippy·cargo test —
 PR 은 Rust 쪽 경로가 바뀔 때만). main push 에서는 둘 다 다시 돌지 않는다. 같은 명령을 로컬에서 돌리면 CI 와 같다. **머지 조건** — `ci` 의 `macos` 관문 잡이 초록이어야
