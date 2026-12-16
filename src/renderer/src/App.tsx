@@ -27,7 +27,6 @@ import { cn } from './lib/utils'
 import { SetupGate, SetupProvider, type SetupNeed } from './components/setup-gate'
 import { StartLanding } from './components/start-landing'
 import { ResetOnFail } from './components/reset-on-fail'
-import { IngestSection } from './pages/IngestSection'
 import { useWorkbench, type ViewId } from './store/workbench'
 import { lazyPart } from './components/lazy-part'
 import { Nothing } from './components/part-states'
@@ -37,7 +36,6 @@ import { ChatPaneHeader } from './views/chat/chat-pane-header'
 import { SidecarAnnounce } from './components/layout/sidecar-announce'
 import { useChatNarrowInit } from './views/chat/use-chat-narrow-init'
 import { ChatProvider } from './views/chat/chat-provider'
-import { Palette } from './components/palette'
 import { NavigationGuard } from './components/navigation-guard'
 import { useLaunchActive, useLaunchEvents } from './views/launch/use-launchers'
 import { useWorkbenchShortcuts } from './hooks/use-workbench-shortcuts'
@@ -77,6 +75,19 @@ const SettingsDialog = lazyPart(
   ({ onFailed }) => <ResetOnFail reset={onFailed} />
 )
 const HistoryPane = lazyPart(() => import('./views/wiki/history-pane').then((m) => m.HistoryPane))
+// 채팅 칸의 지식 만들기 탭 — 숨은 탭이라 첫 페인트 뒤에 받는다(받자마자 마운트해 진행 중인 일을 알린다)
+const IngestSection = lazyPart(
+  () => import('./pages/IngestSection').then((m) => m.IngestSection),
+  Nothing
+)
+// ⌘K 팔레트 — 처음 열 때 받는다(첫 화면 묶음 밖). 닫으면 언마운트한다(팔레트 몸통도 닫힐 때 언마운트한다).
+// 못 받으면 열림 표시를 내린다 — 다음 누름이 다시 받는다
+const closePalette = (): void => useWorkbench.getState().setPaletteOpen(false)
+const Palette = lazyPart(
+  () => import('./components/palette').then((m) => m.Palette),
+  Nothing,
+  () => <ResetOnFail reset={closePalette} />
+)
 
 // 중앙은 처음 볼 때 마운트하고 그 뒤로는 숨기기만 한다 — 오가도 입력·선택·스크롤이 남는다.
 // 안 본 화면까지 미리 마운트하면 숨은 그래프가 3D 를 받아 돌린다(2026-12-04 실측: 시작할 때 1.4MB)
@@ -131,6 +142,7 @@ function App(): React.JSX.Element {
   const chatTab = useWorkbench((s) => s.chatTab)
   const tourOpen = useWorkbench((s) => s.tourOpen)
   const settingsOpen = useWorkbench((s) => s.settingsOpen)
+  const paletteOpen = useWorkbench((s) => s.paletteOpen)
   // 한 번 열면 닫아도 호스트를 둔다 — 절 몸통의 쓰던 입력이 남는다(components/settings-dialog.tsx)
   const [settingsMounted, setSettingsMounted] = useState(false)
   if (settingsOpen && !settingsMounted) setSettingsMounted(true)
@@ -408,7 +420,7 @@ function App(): React.JSX.Element {
               </aside>
             </div>
           </div>
-          <Palette />
+          {paletteOpen && <Palette />}
           <NavigationGuard />
           {launchActive && <LaunchHost />}
         </>
