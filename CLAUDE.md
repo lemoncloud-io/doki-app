@@ -19,7 +19,7 @@ pnpm typecheck        # tsconfig.node.json(shared·e2e-web specs·설정 파일)
 pnpm test             # vitest — src/**/*.test.ts(x)
 pnpm build:web        # 렌더러 웹 빌드 dist-web/ — cargo build -p doki 전에(tauri::generate_context! 가 싣는다)
 pnpm build            # typecheck + build:web
-pnpm check:entry      # 첫 화면이 받는 JS 상한(scripts/entry-size.mjs — build:web 뒤에)
+pnpm check:entry      # 첫 화면이 받는 JS 상한(scripts/entry-size.mjs)·첫 화면 코드가 사전 나머지 영역을 안 읽는지(scripts/i18n-boot-check.mjs) — build:web 뒤에
 pnpm test:e2e         # 웹 e2e — 렌더러를 브라우저(Chrome)에서 가짜 백엔드 위에 띄운다(playwright.web.config.ts, e2e-web/)
 pnpm test:e2e:stray   # 스위트 뒤 남은 e2e dev 서버 수 — 0 이어야 한다
 pnpm gen:bindings     # Rust 명령 → src/shared/ipc/bindings.ts 생성(tauri-specta)
@@ -100,7 +100,7 @@ import 하는 순수 TS 다(Node·DOM API 를 쓰지 않는다).
   `AppApi` 를 바인딩에서 파생하지 않는다 — 어댑터는 Rust 가 준 실패 종류(kind)를 화면 문장(사전)으로 바꾸는 층이라 두 타입이 같지 않다.
   Rust → 렌더러 푸시 이름은 `src-tauri/src/lib.rs` `events` 와 `lib/tauri-api/events.ts` 가 같은 문자열이다.
   렌더러에서 `@tauri-apps/*`·바인딩은 `lib/tauri-api/` 안에서만 import 한다(eslint `no-restricted-imports`). `main.tsx` 가 `install.ts` 로
-  `window.api` 를 먼저 채운다. 부팅 값(테마·언어·볼트 URL 꼴)은 Rust 가 창을 만들 때 `window.__DOKI_BOOT__` 로 심는다.
+  `window.api` 를 먼저 채운다 — 어댑터 몸통은 첫 화면 묶음 밖이고, 겉(`lazy-api.ts`)이 창이 뜨자마자 받으며 그 사이 부른 것·온 푸시를 잇는다. 부팅 값(테마·언어·볼트 URL 꼴)은 Rust 가 창을 만들 때 `window.__DOKI_BOOT__` 로 심는다.
 
 **크레이트** — `crates/` 는 창·대화상자를 모르는 도메인 라이브러리이고 `src-tauri` 가 상태·설정에 묶어 명령으로 내놓는다.
 `doki-git`(번들 git 실행) · `doki-vault`(보관함 만들기·열기·트리·문서·기록·감시·`vault://`) · `doki-wiki`(파싱·링크·태그·BM25 검색·그래프·린트) ·
@@ -134,7 +134,7 @@ MCP 서버(`doki-mcp`)와 웹 도구는 채팅 세션과 선택 영역 고치기
 **렌더러** — 셸은 왼쪽 사이드바 · 가운데 문서 자리(탭·좌우 분할) · 오른쪽 채팅 칸. 탭·기록·화면 상태는
 `renderer/src/store/`(zustand), 화면은 `views/`, 순수 로직은 `lib/`(대부분 테스트 동반). 편집기는 CodeMirror 6
 라이브 미리보기(`lib/live-preview.ts`). 첫 화면에 안 쓰는 화면·큰 라이브러리는 `components/lazy-part.tsx` 의 `lazyPart` 로 처음 쓸 때 받고
-(받는 중·못 받음 화면이 딸려 있다), 중앙 화면은 처음 볼 때 마운트한다. 첫 묶음이 상한을 넘으면 CI 의 `pnpm check:entry` 가 막는다. 웹 탭은 문서 자리 위에 겹친 Tauri 자식 webview(`doki-web`)다.
+(받는 중·못 받음 화면이 딸려 있다, 사전 나머지 영역도 같이 기다린다), 중앙 화면은 처음 볼 때 마운트한다. 첫 묶음이 상한을 넘으면 CI 의 `pnpm check:entry` 가 막는다. 웹 탭은 문서 자리 위에 겹친 Tauri 자식 webview(`doki-web`)다.
 
 **패키지 자리** — 렌더러·시험만 쓰므로 npm 패키지는 모두 `devDependencies` 다(vite 가 `dist-web/` 로 묶는다). `dependencies` 는 없다.
 `pnpm.onlyBuiltDependencies` 는 `esbuild` 하나.
@@ -165,7 +165,7 @@ MCP 서버(`doki-mcp`)와 웹 도구는 채팅 세션과 선택 영역 고치기
 화면 언어는 한국어(기본)·영어다(`docs/decisions/2026-10-23-i18n-typed-dictionary.md`). 새 문구는 컴포넌트·어댑터에
 한글로 쓰지 않고 사전에 둔다 — `src/shared/i18n/ko/<영역>.ts` 가 정본, `en/<영역>.ts` 는 `typeof ko` 라 키·인자가 어긋나면
 typecheck 가 막는다. 읽는 곳: 컴포넌트 `useT()`, 콜백·이펙트·어댑터 `getT()`(renderer `lib/i18n`), shared `currentT()`.
-모듈 최상단 상수에 `getT()` 결과를 담지 않는다 — 언어를 바꿔도 남는다. 앱은 ko 사전만 처음부터 싣고 en 은 쓸 때 받는다(`lib/i18n` `showLanguage`).
+모듈 최상단 상수에 `getT()` 결과를 담지 않는다 — 언어를 바꿔도 남는다. 앱은 ko 사전의 첫 화면 영역(`ko/boot.ts`)만 처음부터 싣고 나머지(`ko/rest.ts`)는 첫 페인트 뒤에(`lib/i18n` `dictionaryReady`), en 은 쓸 때 받는다(`showLanguage`) — 첫 화면 코드가 rest 영역을 읽게 되면 boot.ts 로 옮긴다(`pnpm check:entry` 가 본다).
 vitest 는 `src/shared/i18n/test-setup.ts` 가 둘 다 싣는다.
 조사는 ko 함수 안에서 `josa()`, 영어 복수는 en 함수 안에서. 용어 대응은 `DESIGN.md § 영어 화면`. 볼트에 남는 글(씨앗·run-log·
 커밋·PR 본문·충돌 파일 이름)과 AI 프롬프트는 한국어 그대로 두고 `ui-hangul-ignore: <사유>` 를 단다 — `pnpm lint` 가 스캐너로

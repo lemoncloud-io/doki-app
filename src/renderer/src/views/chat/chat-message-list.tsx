@@ -9,7 +9,6 @@ import { shortLabel } from '../../lib/vault-path'
 import { openExternal } from '../../lib/open-external'
 import { cn } from '../../lib/utils'
 import type { ChatSession } from './use-chat-session'
-import { ChangeCard } from './change-card'
 import { ChatMarkdown } from './chat-markdown-part'
 import { ActionCards, LiveElapsed, RefChips, ThinkingRow, TurnSteps } from './chat-message-parts'
 import { formatElapsed } from '../../lib/elapsed'
@@ -19,6 +18,11 @@ import { ImageZoom } from './image-zoom'
 import { useT } from '../../lib/i18n'
 import { ErrorDetail } from '../../components/error-note'
 import { STOPPED_MARK } from '../../../../shared/chat-turn'
+import { lazyPart } from '../../components/lazy-part'
+import { Nothing } from '../../components/part-states'
+
+// 답이 파일을 바꾼 턴에만 서는 변경 카드(조각별 되돌리기 포함) — 첫 화면 묶음 밖에서 처음 그릴 때 받는다
+const ChangeCard = lazyPart(() => import('./change-card').then((m) => m.ChangeCard), Nothing)
 
 /** 메시지 아래 단추 줄의 아이콘 단추 — 글자 단추와 높이를 맞춘다 */
 const iconAction =
