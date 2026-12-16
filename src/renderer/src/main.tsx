@@ -5,7 +5,7 @@ import './assets/main.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import { showLanguage } from './lib/i18n'
+import { dictionaryReady, showLanguage } from './lib/i18n'
 import { installErrorReporting } from './lib/report-error'
 import { AppErrorBoundary } from './components/app-error-boundary'
 
@@ -33,7 +33,7 @@ if (import.meta.env.DEV && import.meta.env['VITE_DOKI_GRAPH_PERF'])
   void import('./lib/graph-perf-probe')
 
 // 첫 글자가 다른 언어로 번쩍이지 않게 사전이 온 뒤 그린다(한국어는 이미 있다)
-void bootLanguage.then(() =>
+void bootLanguage.then(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <AppErrorBoundary>
@@ -41,4 +41,8 @@ void bootLanguage.then(() =>
       </AppErrorBoundary>
     </StrictMode>
   )
-)
+  // 한국어 사전의 나머지 영역은 첫 페인트를 막지 않고 바로 뒤에 받는다 — 못 받으면 처음 쓸 때 받는 화면이 다시 받는다
+  dictionaryReady().catch((e: unknown) =>
+    console.warn('[i18n] rest of the Korean dictionary failed', e)
+  )
+})

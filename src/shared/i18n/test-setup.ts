@@ -1,7 +1,10 @@
-// vitest 는 두 사전을 다 싣고 돈다 — 앱은 영어를 쓸 때 받지만(renderer lib/i18n.ts) 시험은 messages('en') 을 바로 부른다.
-import { addMessages } from './index'
+// vitest 는 두 사전을 다 싣고 돈다(한국어 나머지 영역 포함) — 앱은 영어를 쓸 때 받지만(renderer lib/i18n.ts) 시험은 messages('en') 을 바로 부른다.
+import { addKoRest, addMessages } from './index'
 import { en } from './en'
+import { koRest } from './ko/rest'
 
+// 앱은 한국어 나머지 영역을 첫 페인트 뒤에 받는다 — 시험은 처음부터 합쳐 둔다
+addKoRest(koRest)
 addMessages('en', en)
 
 // Radix 팝오버·메뉴·대화상자는 크기 관찰자를 쓰는데 jsdom 에는 없다 — 아무것도 관찰하지 않는 껍데기를 한 번 깐다.

@@ -2,6 +2,7 @@
 // 번역 결과를 모듈 최상단 상수에 굳히지 않는다 — 언어를 바꿔도 그 문구만 남는다.
 import { create } from 'zustand'
 import {
+  addKoRest,
   addMessages,
   hasMessages,
   messages,
@@ -37,6 +38,25 @@ export const showLanguage = (
     addMessages(language, dictionary)
     if (wanted === language) applyLanguage(language)
   })
+}
+
+// 한국어 사전의 나머지 영역 — 받는 중이거나 받은 약속. 못 받으면 비워 다음 부름이 다시 받는다
+let koRest: Promise<void> | null = null
+
+/**
+ * 한국어 사전의 나머지 영역(첫 화면 묶음 밖 화면이 읽는 것, shared/i18n/ko/rest.ts)을 받아 합친다.
+ * main.tsx 가 첫 페인트 뒤 받기 시작하고, 처음 쓸 때 받는 화면(lazyPart)은 그리기 전에 이것을 같이 기다린다 —
+ * 지연 화면이 빈 영역을 읽지 않는다. 영어로 보는 중에도 받는다(한국어로 바꾸면 이미 열린 화면이 바로 읽는다)
+ */
+export const dictionaryReady = (): Promise<void> => {
+  koRest ??= import('../../../shared/i18n/ko/rest').then(
+    (m) => addKoRest(m.koRest),
+    (e: unknown) => {
+      koRest = null
+      throw e
+    }
+  )
+  return koRest
 }
 
 export const getLanguage = (): Language => useLanguageStore.getState().language
