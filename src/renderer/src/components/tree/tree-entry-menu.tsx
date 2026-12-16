@@ -1,7 +1,6 @@
 // 트리 항목의 오른쪽 클릭 메뉴와 휴지통 확인 — 이름 바꾸기·새 노트·지우기.
 // 키보드로도 같다: F2 이름 바꾸기, Delete(맥은 ⌘⌫) 휴지통, 메뉴 키·Shift+F10 이 이 메뉴를 연다(브라우저가 contextmenu 로 보낸다).
-// 메뉴 몸통(radix 메뉴·떠 있는 자리 계산)은 첫 화면 묶음 밖 tree-entry-menu-body.tsx 에 있고 오른쪽 클릭에 받는다.
-// 행은 감싸지 않고 contextmenu 만 붙인다 — 몸통이 오기 전후로 행의 모양이 같아 행이 다시 마운트되지 않는다(초점·이름 칸이 남는다).
+// 메뉴 몸통은 tree-entry-menu-body.tsx 에 두고 오른쪽 클릭에 받는다. 행은 감싸지 않고 contextmenu 만 붙인다 — 몸통이 오기 전후로 행의 모양이 같아 행이 다시 마운트되지 않는다(초점·이름 칸이 남는다).
 // 휴지통 확인은 시험이 바로 열리기를 보므로 이 파일(첫 화면 묶음)에 둔다.
 import { Children, cloneElement, useState, type ReactElement } from 'react'
 import { lazyPart, type PartFailure } from '../lazy-part'

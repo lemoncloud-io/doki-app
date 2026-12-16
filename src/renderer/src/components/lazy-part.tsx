@@ -58,8 +58,10 @@ export const lazyPart = <P extends object>(
 ): ComponentType<P> & { preload: () => Promise<void> } => {
   let ready: ComponentType<P> | null = null
   // 사전의 나머지 영역도 같이 기다린다 — 지연 화면은 첫 화면 밖 사전 영역을 읽는다(lib/i18n.ts dictionaryReady)
-  const receive = async (): Promise<ComponentType<P>> =>
-    (ready = (await Promise.all([load(), dictionaryReady()]))[0])
+  const receive = async (): Promise<ComponentType<P>> => {
+    const [loaded] = await Promise.all([load(), dictionaryReady()])
+    return (ready = loaded)
+  }
   const make = (): ComponentType<P> =>
     lazy(async () => {
       try {
