@@ -19,12 +19,16 @@ document.documentElement.classList.toggle('dark', window.api.initialTheme() === 
 const bootLanguage = showLanguage(window.api.initialLanguage())
   // 사전을 못 받으면 한국어로라도 띄운다
   .catch((e: unknown) => console.warn('[i18n] dictionary failed — showing Korean', e))
+// 저장값은 어댑터 몸통을 받은 뒤에 온다(lib/tauri-api/lazy-api.ts) — 그 사이 언어 바뀜 알림을 받았으면 그것이 더 새 값이라
+// 늦게 온 저장값으로 되돌리지 않는다
+let languageChanged = false
 void bootLanguage
   .then(() => window.api.getLanguage())
-  .then((language) => showLanguage(language))
+  .then((language) => (languageChanged ? undefined : showLanguage(language)))
   // 못 읽으면 부팅 인자의 언어 그대로 둔다 — 첫 페인트에 이미 걸렸다. 다른 창에서 바꾼 뒤의 reload 면 옛 언어일 수 있어 남긴다
   .catch((e: unknown) => console.warn('[i18n] getLanguage failed — keeping boot language', e))
 window.api.onLanguageChanged((language) => {
+  languageChanged = true
   showLanguage(language).catch((e: unknown) => console.warn('[i18n] dictionary failed', e))
 })
 

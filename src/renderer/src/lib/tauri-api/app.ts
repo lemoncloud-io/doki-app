@@ -2,8 +2,9 @@
 import type { AppApi } from '../../../../shared/ipc-contract'
 import { commands } from '../../../../shared/ipc/bindings'
 import { APP_EVENTS } from './events'
-import { normalizeLanguage, type Language } from '../../../../shared/language'
-import { bootState, subscribe } from './core'
+import type { Language } from '../../../../shared/language'
+import { bootApi } from './boot-api'
+import { subscribe } from './core'
 
 export const appApi = {
   getAppInfo: () => commands.appGetInfo(),
@@ -18,8 +19,7 @@ export const appApi = {
   onLanguageChanged: (listener) => subscribe<Language>(APP_EVENTS.languageChanged, listener),
   getUiPrefs: () => commands.settingsGetUiPrefs(),
   setUiPrefs: (prefs) => commands.settingsSetUiPrefs(prefs),
-  initialTheme: () => (bootState()?.theme === 'dark' ? 'dark' : 'light'),
-  initialLanguage: () => normalizeLanguage(bootState()?.language)
+  ...bootApi
 } satisfies Pick<
   AppApi,
   | 'getAppInfo'
