@@ -14,7 +14,7 @@ pub fn par_map<'a, T: Sync, R: Send>(items: &'a [T], run: impl Fn(&'a T) -> R + 
     par_map_by(items, MIN_ITEMS, BLOCK, run)
 }
 
-/// 몇 개 안 되지만 하나하나가 무거운 일(검색 스니펫) — 짧은 목록도 나누고 하나씩 집어 간다
+/// 몇 개 안 되지만 하나하나가 무거운 일(문서 루트 아래 폴더 훑기·검색 스니펫) — 짧은 목록도 나누고 하나씩 집어 간다
 pub fn par_map_heavy<'a, T: Sync, R: Send>(
     items: &'a [T],
     run: impl Fn(&'a T) -> R + Sync,
