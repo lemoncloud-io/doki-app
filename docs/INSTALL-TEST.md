@@ -12,7 +12,7 @@ Windows 훅은 `makensis` 로 컴파일까지만 확인했다 — 실제 언인�
 
 |             | mac (arm64)                                                                                     | Windows (x64)                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 만들기      | `pnpm exec tauri build --bundles app,dmg` 또는 Actions `release` 의 draft                     | Windows 에서 `pnpm exec tauri build --bundles nsis` 또는 Actions `release` 의 draft                   |
+| 만들기      | `pnpm exec tauri build --bundles app,dmg` 또는 Actions `release` 의 릴리스                    | Windows 에서 `pnpm exec tauri build --bundles nsis` 또는 Actions `release` 의 릴리스                  |
 | 서명        | 로컬 빌드는 서명·공증 없음. `release` 는 서명·공증한다(`docs/RELEASE.md`)                       | 없음 — 인증서 종류 결정 대기(`docs/RELEASE.md` § Windows 서명)                                        |
 | 설치 위치   | `/Applications/Doki.app`                                                                        | `%LOCALAPPDATA%\Doki` (per-user, 관리자 권한 없음)                                                    |
 | 앱 데이터   | `~/Library/Application Support/io.lemoncloud.doki` (+ `~/Library/Caches`·`~/Library/WebKit` 의 같은 이름) | `%APPDATA%\io.lemoncloud.doki` (+ `%LOCALAPPDATA%\io.lemoncloud.doki` — WebView2 데이터)            |
