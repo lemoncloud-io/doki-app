@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use specta::Type;
 
 use crate::collate::Collator;
-use crate::par::par_map;
+use crate::par::{par_map, par_map_heavy};
 use crate::parse::{FrontmatterError, LinkResolver, PageRef, WikiLink, WikiPage, parse_wiki_page};
 use crate::search::{SearchEntry, SearchHit, SearchText, SearchablePage, search_entries};
 use crate::tags::page_tags;
@@ -73,6 +73,73 @@ pub fn vault_doc_paths(vault: &Path) -> io::Result<Vec<(PathBuf, String)>> {
     }
     out.sort_by(|a, b| a.1.cmp(&b.1));
     Ok(out)
+}
+
+/// (절대경로, 상대경로) 목록
+type DocPaths = Vec<(PathBuf, String)>;
+
+/// 문서 루트의 마크다운과 그 (시각, 크기) — `vault_doc_paths` 와 같은 목록·순서·오류. 문서 루트 아래 폴더마다 나눠 훑고
+/// 시각·크기는 폴더 항목에서 바로 얻는다(파일마다 경로로 다시 stat 하지 않는다). 못 본 메타데이터는 None — 읽을 때 사유가 난다
+fn doc_stamps(vault: &Path) -> io::Result<(DocPaths, Vec<Option<Stamp>>)> {
+    type Found = Vec<(PathBuf, String, Option<Stamp>)>;
+    fn walk(dir: &Path, prefix: &str, out: &mut Found) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if skip(&name) {
+                continue;
+            }
+            let rel = format!("{prefix}/{name}");
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path(), &rel, out)?;
+            } else if kind.is_file() && name.ends_with(".md") {
+                // 문서 루트 안이고 숨김·node_modules 는 위에서 걸렀다 — `is_vault_doc` 와 같은 판정
+                let stamp = entry.metadata().ok().map(|meta| stamp(&meta));
+                out.push((entry.path(), rel, stamp));
+            }
+        }
+        Ok(())
+    }
+    let mut found: Found = Vec::new();
+    // 나눠 훑을 폴더 — 문서 루트 바로 아래의 폴더들. 문서 루트에 바로 놓인 파일은 여기서 담는다
+    let mut folders: Vec<(PathBuf, String)> = Vec::new();
+    if vault.is_dir() {
+        for entry in fs::read_dir(vault)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if skip(&name) || !DOC_ROOTS.contains(&name.as_str()) || !entry.file_type()?.is_dir() {
+                continue;
+            }
+            for inner in fs::read_dir(entry.path())? {
+                let inner = inner?;
+                let inner_name = inner.file_name().to_string_lossy().into_owned();
+                if skip(&inner_name) {
+                    continue;
+                }
+                let rel = format!("{name}/{inner_name}");
+                let kind = inner.file_type()?;
+                if kind.is_dir() {
+                    folders.push((inner.path(), rel));
+                } else if kind.is_file() && is_vault_doc(&rel) {
+                    let stamp = inner.metadata().ok().map(|meta| stamp(&meta));
+                    found.push((inner.path(), rel, stamp));
+                }
+            }
+        }
+    }
+    for walked in par_map_heavy(&folders, |(dir, rel)| {
+        let mut out = Vec::new();
+        walk(dir, rel, &mut out).map(|()| out)
+    }) {
+        found.extend(walked?);
+    }
+    // 상대경로는 겹치지 않는다
+    found.sort_unstable_by(|a, b| a.1.cmp(&b.1));
+    Ok(found
+        .into_iter()
+        .map(|(full, rel, stamp)| ((full, rel), stamp))
+        .unzip())
 }
 
 /// `wiki/` 하위 모든 md — wiki/ 가 없으면(아무 폴더) 빈 목록. 폴더마다 이름순(바이트)으로 깊이 먼저 —
@@ -198,7 +265,17 @@ impl PageCache {
 
     /// 파일마다 시각·크기를 보고 바뀐 것만 다시 읽는다 — 답은 준 순서, 실패하면 그 순서의 첫 실패
     fn read_all(&self, vault: &Path, paths: &[(PathBuf, String)]) -> io::Result<Vec<Cached>> {
-        let hits = self.unchanged(vault, paths);
+        self.read_stamped(vault, paths, None)
+    }
+
+    /// `read_all` 과 같되 훑으며 얻은 시각·크기가 있으면 다시 stat 하지 않는다
+    fn read_stamped(
+        &self,
+        vault: &Path,
+        paths: &[(PathBuf, String)],
+        stamps: Option<&[Option<Stamp>]>,
+    ) -> io::Result<Vec<Cached>> {
+        let hits = self.unchanged(vault, paths, stamps);
         let todo: Vec<&(PathBuf, String)> = paths
             .iter()
             .zip(&hits)
@@ -235,7 +312,12 @@ impl PageCache {
     }
 
     /// 시각·크기가 그대로인 문서 — 처음 보는 보관함이면 stat 도 하지 않는다(여는 김에 본다)
-    fn unchanged(&self, vault: &Path, paths: &[(PathBuf, String)]) -> Vec<Option<Cached>> {
+    fn unchanged(
+        &self,
+        vault: &Path,
+        paths: &[(PathBuf, String)],
+        stamps: Option<&[Option<Stamp>]>,
+    ) -> Vec<Option<Cached>> {
         let known: Vec<Option<Cached>> = {
             let guard = self.lock();
             let pages = guard.vaults.get(vault);
@@ -244,11 +326,14 @@ impl PageCache {
                 .map(|(_, rel)| pages?.get(rel).cloned())
                 .collect()
         };
-        let pairs: Vec<_> = paths.iter().zip(known).collect();
-        par_map(&pairs, |((full, _), known)| {
+        let pairs: Vec<_> = paths.iter().zip(known).enumerate().collect();
+        par_map(&pairs, |(at, ((full, _), known))| {
             let known = known.as_ref()?;
             // 못 보면 바뀐 것으로 친다 — 사유는 읽을 때 난다
-            let (mtime, size) = stamp(&fs::metadata(full).ok()?);
+            let (mtime, size) = match stamps {
+                Some(stamps) => stamps[*at]?,
+                None => stamp(&fs::metadata(full).ok()?),
+            };
             (known.mtime_ms.to_bits() == mtime.to_bits() && known.size == size)
                 .then(|| known.clone())
         })
@@ -305,8 +390,8 @@ impl PageCache {
 
     /// 문서 루트의 문서 — 정렬한 경로순
     fn docs(&self, vault: &Path) -> io::Result<Vec<Cached>> {
-        let paths = vault_doc_paths(vault)?;
-        let read = self.read_all(vault, &paths)?;
+        let (paths, stamps) = doc_stamps(vault)?;
+        let read = self.read_stamped(vault, &paths, Some(&stamps))?;
         Ok(self
             .sorted(&paths)
             .iter()

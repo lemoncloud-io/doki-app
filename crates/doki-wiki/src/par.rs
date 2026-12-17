@@ -11,10 +11,28 @@ const MIN_ITEMS: usize = 64;
 const BLOCK: usize = 32;
 
 pub fn par_map<'a, T: Sync, R: Send>(items: &'a [T], run: impl Fn(&'a T) -> R + Sync) -> Vec<R> {
+    par_map_by(items, MIN_ITEMS, BLOCK, run)
+}
+
+/// 몇 개 안 되지만 하나하나가 무거운 일(검색 스니펫) — 짧은 목록도 나누고 하나씩 집어 간다
+pub fn par_map_heavy<'a, T: Sync, R: Send>(
+    items: &'a [T],
+    run: impl Fn(&'a T) -> R + Sync,
+) -> Vec<R> {
+    par_map_by(items, 2, 1, run)
+}
+
+fn par_map_by<'a, T: Sync, R: Send>(
+    items: &'a [T],
+    min_items: usize,
+    block: usize,
+    run: impl Fn(&'a T) -> R + Sync,
+) -> Vec<R> {
     let threads = thread::available_parallelism()
         .map_or(1, usize::from)
-        .min(MAX_THREADS);
-    if items.len() < MIN_ITEMS || threads < 2 {
+        .min(MAX_THREADS)
+        .min(items.len());
+    if items.len() < min_items || threads < 2 {
         return items.iter().map(run).collect();
     }
     let next = AtomicUsize::new(0);
@@ -24,11 +42,11 @@ pub fn par_map<'a, T: Sync, R: Send>(items: &'a [T], run: impl Fn(&'a T) -> R + 
                 scope.spawn(|| {
                     let mut done = Vec::new();
                     loop {
-                        let start = next.fetch_add(BLOCK, Ordering::Relaxed);
+                        let start = next.fetch_add(block, Ordering::Relaxed);
                         if start >= items.len() {
                             return done;
                         }
-                        let end = (start + BLOCK).min(items.len());
+                        let end = (start + block).min(items.len());
                         done.push((start, items[start..end].iter().map(&run).collect()));
                     }
                 })
@@ -49,14 +67,15 @@ pub fn par_map<'a, T: Sync, R: Send>(items: &'a [T], run: impl Fn(&'a T) -> R + 
 
 #[cfg(test)]
 mod tests {
-    use super::par_map;
+    use super::{par_map, par_map_heavy};
 
     #[test]
     fn answers_come_back_in_order() {
-        for len in [0usize, 1, 63, 64, 65, 1000] {
+        for len in [0usize, 1, 2, 20, 63, 64, 65, 1000] {
             let items: Vec<usize> = (0..len).collect();
             let want: Vec<usize> = items.iter().map(|n| n * 2).collect();
             assert_eq!(par_map(&items, |n| n * 2), want, "len {len}");
+            assert_eq!(par_map_heavy(&items, |n| n * 2), want, "heavy len {len}");
         }
     }
 }

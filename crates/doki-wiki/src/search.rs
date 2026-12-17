@@ -10,7 +10,7 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::collate::Collator;
-use crate::par::par_map;
+use crate::par::{par_map, par_map_heavy};
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
@@ -391,18 +391,16 @@ fn rank(entries: &[&SearchEntry<'_>], query: &str, limit: usize) -> Vec<SearchHi
         scored.truncate(limit);
     }
     scored.sort_unstable_by(order);
-    scored
-        .into_iter()
-        .map(|(di, score)| {
-            let entry = entries[di];
-            SearchHit {
-                rel: entry.rel.to_string(),
-                title: entry.title.to_string(),
-                score,
-                snippet: snippet(&plain_text(entry.body), &phrase, &terms),
-            }
-        })
-        .collect()
+    // 스니펫(마크다운 걷기)은 보일 것마다 무겁다 — 나눠 만든다. 답의 순서는 그대로
+    par_map_heavy(&scored, |&(di, score)| {
+        let entry = entries[di];
+        SearchHit {
+            rel: entry.rel.to_string(),
+            title: entry.title.to_string(),
+            score,
+            snippet: snippet(&plain_text(entry.body), &phrase, &terms),
+        }
+    })
 }
 
 /// 기본 검색 결과 수

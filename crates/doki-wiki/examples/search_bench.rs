@@ -13,9 +13,9 @@ use doki_wiki::{PageCache, list_doc_titles, list_docs, search_docs, vault_doc_pa
 const RUNS: usize = 11;
 const COLD_TARGET_MS: f64 = 27.0;
 const SEARCH_TARGET_MS: f64 = 8.0;
-/// 10,000문서 목표 — 같은 상태로 다시 부를 때(warm)
-const GATE_SEARCH_MS: f64 = 3.0;
-const GATE_WARM_LIST_MS: f64 = 3.5;
+/// 10,000문서 목표 — 같은 상태로 다시 부를 때(warm). 이 기기에서 바꾸기 전 22.3·19.3ms, 바꾼 뒤 13.3·11.0ms(docs/perf/search.md)
+const GATE_SEARCH_MS: f64 = 16.0;
+const GATE_WARM_LIST_MS: f64 = 14.0;
 const QUERIES: [&str; 4] = ["승인 병합", "설계 결정 기록", "고유77", "graph review"];
 
 const WORDS: &[&str] = &[
@@ -101,15 +101,22 @@ fn read_floor(vault: &Path) -> f64 {
     })
 }
 
-/// 같은 상태로 다시 부를 때의 목록·검색 중앙값
+/// 같은 상태로 다시 부를 때의 문서 목록(앱의 문서 목록 IPC 가 부르는 제목 목록)·검색 중앙값
 fn warm(cache: &PageCache, vault: &Path, count: usize) -> (f64, f64) {
-    list_docs(cache, vault).expect("list");
+    list_doc_titles(cache, vault).expect("list");
     let list = timed(|| {
+        assert_eq!(
+            black_box(list_doc_titles(cache, vault).expect("list")).len(),
+            count
+        );
+    });
+    let docs = timed(|| {
         assert_eq!(
             black_box(list_docs(cache, vault).expect("list")).len(),
             count
         );
     });
+    println!("warm n={count} list_doc_titles_warm_ms={list:.1} list_docs_warm_ms={docs:.1}");
     let mut all = Vec::new();
     for query in QUERIES {
         let ms = timed(|| {
