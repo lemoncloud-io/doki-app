@@ -5,7 +5,7 @@ import './assets/main.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import { showLanguage } from './lib/i18n'
+import { dictionaryReady, showLanguage } from './lib/i18n'
 import { installErrorReporting } from './lib/report-error'
 import { AppErrorBoundary } from './components/app-error-boundary'
 
@@ -19,12 +19,16 @@ document.documentElement.classList.toggle('dark', window.api.initialTheme() === 
 const bootLanguage = showLanguage(window.api.initialLanguage())
   // 사전을 못 받으면 한국어로라도 띄운다
   .catch((e: unknown) => console.warn('[i18n] dictionary failed — showing Korean', e))
+// 저장값은 어댑터 몸통을 받은 뒤에 온다(lib/tauri-api/lazy-api.ts) — 그 사이 언어 바뀜 알림을 받았으면 그것이 더 새 값이라
+// 늦게 온 저장값으로 되돌리지 않는다
+let languageChanged = false
 void bootLanguage
   .then(() => window.api.getLanguage())
-  .then((language) => showLanguage(language))
+  .then((language) => (languageChanged ? undefined : showLanguage(language)))
   // 못 읽으면 부팅 인자의 언어 그대로 둔다 — 첫 페인트에 이미 걸렸다. 다른 창에서 바꾼 뒤의 reload 면 옛 언어일 수 있어 남긴다
   .catch((e: unknown) => console.warn('[i18n] getLanguage failed — keeping boot language', e))
 window.api.onLanguageChanged((language) => {
+  languageChanged = true
   showLanguage(language).catch((e: unknown) => console.warn('[i18n] dictionary failed', e))
 })
 
@@ -33,7 +37,7 @@ if (import.meta.env.DEV && import.meta.env['VITE_DOKI_GRAPH_PERF'])
   void import('./lib/graph-perf-probe')
 
 // 첫 글자가 다른 언어로 번쩍이지 않게 사전이 온 뒤 그린다(한국어는 이미 있다)
-void bootLanguage.then(() =>
+void bootLanguage.then(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <AppErrorBoundary>
@@ -41,4 +45,8 @@ void bootLanguage.then(() =>
       </AppErrorBoundary>
     </StrictMode>
   )
-)
+  // 한국어 사전의 나머지 영역은 첫 페인트를 막지 않고 바로 뒤에 받는다 — 못 받으면 처음 쓸 때 받는 화면이 다시 받는다
+  dictionaryReady().catch((e: unknown) =>
+    console.warn('[i18n] rest of the Korean dictionary failed', e)
+  )
+})

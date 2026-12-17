@@ -6,10 +6,13 @@ import { cn } from '../lib/utils'
 
 export const RetryPartButton = ({
   onRetry,
-  className
+  className,
+  autoFocus
 }: {
   onRetry: () => void
   className?: string
+  /** 떠 있는 자리(트리 메뉴)에 설 때 — 키보드로 바로 누르거나 Esc 로 접게 */
+  autoFocus?: boolean
 }): React.JSX.Element => {
   const t = useT()
   return (
@@ -19,6 +22,7 @@ export const RetryPartButton = ({
       aria-label={t.chatView.partRetry}
       title={t.chatView.partRetry}
       onClick={onRetry}
+      autoFocus={autoFocus}
       className={cn(
         'focus-ring flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground',
         className

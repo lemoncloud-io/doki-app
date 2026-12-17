@@ -11,6 +11,7 @@ import {
   type ErrorInfo,
   type ReactNode
 } from 'react'
+import { dictionaryReady } from '../lib/i18n'
 import { reportRenderError } from '../lib/report-error'
 import { PartFailed, PartLoading } from './part-states'
 
@@ -47,7 +48,7 @@ class PartBoundary extends Component<
  * `load` 를 처음 그릴 때 부르는 컴포넌트. 한 번 받은 뒤에는 기다림 없이 바로 그린다.
  * React.lazy 는 실패한 약속을 기억하므로 다시 불러올 때는 새로 만든다 — 그 뒤 새로 마운트하는 자리도 새 것을 쓴다.
  * `Waiting` 은 받는 동안 같은 속성으로 그린다(기본은 한 줄). `Failed` 는 못 받았을 때 같은 속성 + 원인·다시 받기로
- * 그린다(기본은 못 받음 화면). `preload` 는 그리기 전에 받아 둔다.
+ * 그린다(기본은 못 받음 화면). `preload` 는 그리기 전에 받아 둔다. 사전의 나머지 영역을 못 받아도 못 받음으로 본다.
  * 못 받으면 다음에 새로 마운트하는 자리도 새로 받는다 — 실패한 lazy 를 물려주면 다시 열어도 같은 실패만 본다.
  */
 export const lazyPart = <P extends object>(
@@ -56,7 +57,11 @@ export const lazyPart = <P extends object>(
   Failed?: ComponentType<P & PartFailure>
 ): ComponentType<P> & { preload: () => Promise<void> } => {
   let ready: ComponentType<P> | null = null
-  const receive = async (): Promise<ComponentType<P>> => (ready = await load())
+  // 사전의 나머지 영역도 같이 기다린다 — 지연 화면은 첫 화면 밖 사전 영역을 읽는다(lib/i18n.ts dictionaryReady)
+  const receive = async (): Promise<ComponentType<P>> => {
+    const [loaded] = await Promise.all([load(), dictionaryReady()])
+    return (ready = loaded)
+  }
   const make = (): ComponentType<P> =>
     lazy(async () => {
       try {

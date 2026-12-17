@@ -1,8 +1,10 @@
 // 트리 항목의 오른쪽 클릭 메뉴와 휴지통 확인 — 이름 바꾸기·새 노트·지우기.
-// 키보드로도 같다: F2 이름 바꾸기, Delete(맥은 ⌘⌫) 휴지통, 메뉴 키·Shift+F10 이 이 메뉴를 연다.
-import { useRef } from 'react'
-import { ContextMenu } from 'radix-ui'
-import { Columns2, FilePlus, Pencil, Trash2 } from 'lucide-react'
+// 키보드로도 같다: F2 이름 바꾸기, Delete(맥은 ⌘⌫) 휴지통, 메뉴 키·Shift+F10 이 이 메뉴를 연다(브라우저가 contextmenu 로 보낸다).
+// 메뉴 몸통은 tree-entry-menu-body.tsx 에 두고 오른쪽 클릭에 받는다. 행은 감싸지 않고 contextmenu 만 붙인다 — 몸통이 오기 전후로 행의 모양이 같아 행이 다시 마운트되지 않는다(초점·이름 칸이 남는다).
+// 휴지통 확인은 시험이 바로 열리기를 보므로 이 파일(첫 화면 묶음)에 둔다.
+import { Children, cloneElement, useState, type ReactElement } from 'react'
+import { lazyPart, type PartFailure } from '../lazy-part'
+import { RetryPartButton } from '../retry-part-button'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,89 +16,52 @@ import {
 } from '../ui/alert-dialog'
 import { fileTitle } from '../../lib/vault-path'
 import { useT } from '../../lib/i18n'
-import { COLLISION_PADDING, DANGER, ICON, ITEM, Keys, MENU, SEPARATOR } from '../layout/menu-style'
+import type { TreeEntryMenuActions, TreeMenuAt } from './tree-entry-menu-body'
 
-const isMac = navigator.userAgent.includes('Mac')
+type BodyProps = TreeEntryMenuActions & { at: TreeMenuAt; onClose: () => void }
 
-const ROW = `${ITEM} ${ICON}`
+/** 못 받았을 때 — 누른 자리에 다시 불러오기 단추. 말없이 사라지지 않는다. 다른 데를 누르거나 Esc 면 접는다 */
+const MenuFailed = ({ at, onClose, onRetry }: BodyProps & PartFailure): React.JSX.Element => (
+  <div
+    className="fixed z-50 rounded-md border border-hairline bg-elevated p-1 shadow-overlay"
+    style={{ left: at.x, top: at.y }}
+    onBlur={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) onClose()
+    }}
+    onKeyDown={(e) => {
+      if (e.key === 'Escape') onClose()
+    }}
+  >
+    <RetryPartButton onRetry={onRetry} autoFocus />
+  </div>
+)
+
+const MenuBody = lazyPart<BodyProps>(
+  () => import('./tree-entry-menu-body').then((m) => m.TreeEntryMenuBody),
+  () => null,
+  MenuFailed
+)
 
 export const TreeEntryMenu = ({
-  dir,
   children,
-  onRename,
-  onNewNote,
-  onOpenSplit,
-  onTrash
-}: {
-  dir: boolean
-  children: React.ReactNode
-  onRename: () => void
-  onNewNote: () => void
-  /** 마크다운 문서만 — 오른쪽 칸에 연다 */
-  onOpenSplit?: () => void
-  onTrash: () => void
+  ...actions
+}: TreeEntryMenuActions & {
+  children: ReactElement<React.HTMLAttributes<HTMLElement>>
 }): React.JSX.Element => {
-  const t = useT()
-  // 고른 것이 이름 칸을 여는가(바꾸기·새로 만들기) — 닫힐 때 안다.
-  // Radix 의 초점 복귀는 이름 칸의 다음-프레임 잡기보다 늦게 와서, 막 열린 칸을 낚아채 버린다.
-  // 그 외(열기·지우기 대화상자)는 행으로 돌려준다 — 키보드 나무 탐색이 끊기지 않게
-  const willEdit = useRef(false)
+  const [at, setAt] = useState<TreeMenuAt | null>(null)
+  const row = Children.only(children)
   return (
-    <ContextMenu.Root
-      onOpenChange={(open) => {
-        if (open) willEdit.current = false
-      }}
-    >
-      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content
-          data-testid="tree-menu"
-          onCloseAutoFocus={(e) => {
-            if (willEdit.current) e.preventDefault()
-          }}
-          collisionPadding={COLLISION_PADDING}
-          className={MENU}
-        >
-          <ContextMenu.Item
-            className={ROW}
-            data-testid="tree-menu-rename"
-            onSelect={() => {
-              willEdit.current = true
-              onRename()
-            }}
-          >
-            <Pencil aria-hidden /> {t.files.rename}
-            <Keys keys="F2" />
-          </ContextMenu.Item>
-          {onOpenSplit && (
-            <ContextMenu.Item className={ROW} data-testid="tree-menu-split" onSelect={onOpenSplit}>
-              <Columns2 aria-hidden /> {t.files.openRight}
-            </ContextMenu.Item>
-          )}
-          {dir && (
-            <ContextMenu.Item
-              className={ROW}
-              data-testid="tree-menu-new-note"
-              onSelect={() => {
-                willEdit.current = true
-                onNewNote()
-              }}
-            >
-              <FilePlus aria-hidden /> {t.files.newNoteHere}
-            </ContextMenu.Item>
-          )}
-          <ContextMenu.Separator className={SEPARATOR} />
-          <ContextMenu.Item
-            className={`${ROW} ${DANGER}`}
-            data-testid="tree-menu-trash"
-            onSelect={onTrash}
-          >
-            <Trash2 aria-hidden /> {t.files.trash}
-            <Keys keys={isMac ? '⌘⌫' : 'Delete'} />
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+    <>
+      {cloneElement(row, {
+        onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+          row.props.onContextMenu?.(e)
+          if (e.defaultPrevented) return
+          e.preventDefault()
+          setAt({ x: e.clientX, y: e.clientY, row: e.currentTarget })
+        }
+      })}
+      {at !== null && <MenuBody {...actions} at={at} onClose={() => setAt(null)} />}
+    </>
   )
 }
 

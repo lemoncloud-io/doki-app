@@ -1,5 +1,7 @@
 // 한국어 사전 — 정본. 영역마다 파일 하나, 영어 사전(`../en`)이 같은 모양을 따른다.
 // `as const` 를 붙이지 않는다 — 문자열 리터럴 타입이 되면 영어 사전이 같은 한국어를 요구한다.
+// 앱은 이 전체를 한 번에 싣지 않는다 — 첫 화면 영역(boot.ts)만 처음부터, 나머지(rest.ts)는 첫 페인트 뒤에 받는다.
+// 이 파일은 사전의 모양(타입)과 시험이 쓴다.
 import { appearance } from './appearance'
 import { bases } from './bases'
 import { blank } from './blank'

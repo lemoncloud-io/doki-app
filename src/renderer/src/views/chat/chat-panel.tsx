@@ -5,12 +5,19 @@ import { SetupGate } from '../../components/setup-gate'
 import { useWorkbench } from '../../store/workbench'
 import { ChatThread } from './chat-thread'
 import { useChat } from './chat-context'
-import { ConversationList } from './conversation-list'
 import { Button } from '../../components/ui/button'
 import { ListTree } from 'lucide-react'
 import { useState } from 'react'
 import { useT } from '../../lib/i18n'
 import { useHasRunnableLauncher } from '../launch/use-launchers'
+import { lazyPart } from '../../components/lazy-part'
+import { Nothing } from '../../components/part-states'
+
+// 대화 목록 — 목록 단추를 눌러야 선다. 처음 열 때 받는다(첫 화면 묶음 밖)
+const ConversationList = lazyPart(
+  () => import('./conversation-list').then((m) => m.ConversationList),
+  Nothing
+)
 
 export const ChatPanel = (): React.JSX.Element => {
   const t = useT()
