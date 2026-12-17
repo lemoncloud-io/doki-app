@@ -1,7 +1,8 @@
 # 릴리스
 
 설치본을 만들어 팀에 전하는 절차. `v*` 태그를 올리면 `.github/workflows/release.yml` 이 Tauri 판 mac·Windows 설치본, 업데이트 묶음과
-그 서명, 업데이트 목록(`latest.json`)을 이 레포의 **draft** Release 에 올린다. 공개는 사람이 draft 를 풀어서 한다.
+그 서명, 업데이트 목록(`latest.json`)을 이 레포의 Release 에 올리고 공개한다. 빌드 중에는 draft 이고, 마지막 `assets` 잡이 파일이 다 올라간 것을
+확인하면 `Publish the release` 스텝이 draft 를 풀어 Latest 로 만든다 — 사람이 따로 공개하지 않는다.
 
 레포가 private 인 동안 앱의 자동 업데이트는 꺼져 있다 — Tauri 판 앱에는 아직 업데이트 확인 기능(`tauri-plugin-updater`)을 넣지 않았다.
 릴리스는 공개 전환 때 바로 켤 수 있게 서명된 업데이트 묶음과 `latest.json` 을 미리 만든다(`src-tauri/tauri.conf.json` `plugins.updater` 의
@@ -13,7 +14,8 @@
 1. `src-tauri/tauri.conf.json` 과 `package.json` 의 `version` 을 같이 올려 main 에 머지한다.
 2. 같은 버전으로 태그를 올린다: `git tag v0.2.0 && git push origin v0.2.0`.
    태그가 `v` + 두 version 과 다르면 `prepare` 잡이 멈춘다. 이미 공개된 릴리스의 태그면 역시 멈춘다.
-3. Actions `release` 가 끝나면 Releases 에 `v0.2.0` draft 가 있다. `assets` 잡이 아래가 다 올라갔는지 이미 확인했다.
+3. Actions `release` 가 끝나면 Releases 에 `v0.2.0` 이 Latest 로 공개돼 있다. `assets` 잡이 아래가 다 올라갔는지 확인한 뒤 공개했다.
+   파일이 하나라도 빠지면 `assets` 잡이 실패하고 draft 로 남는다 — 원인을 고쳐 같은 태그의 잡을 다시 돌린다.
 
    | 파일                                      | 무엇                                                                  |
    | ----------------------------------------- | --------------------------------------------------------------------- |
@@ -22,7 +24,7 @@
    | `Doki_<버전>_x64-setup.exe` · `.sig`      | Windows 설치본(업데이트 묶음 겸)과 서명                               |
    | `latest.json`                             | 업데이트 목록 — `scripts/updater-manifest.mjs` 가 두 서명을 모아 쓴다 |
 
-4. 설치본을 한 번 깔아 본다(`docs/INSTALL-TEST.md`). 괜찮으면 draft 를 그대로 두고 설치본 파일을 팀에 전한다.
+4. 설치본을 한 번 깔아 본다(`docs/INSTALL-TEST.md`). 문제가 있으면 릴리스를 draft 로 되돌리고(`gh release edit <태그> --draft`) 고친 버전을 다시 낸다.
 
 mac 서명 비밀값이 비어 있으면 ad-hoc 서명, Windows 는 서명 없이 올라가고 잡 로그에 경고가 남는다.
 이 설치본은 Gatekeeper·SmartScreen 경고를 띄운다(우회 방법은 `docs/INSTALL-TEST.md`).
@@ -98,7 +100,7 @@ GitHub 설정에서 사람이 한다. 코드에는 없다.
    설치 경로·앱 데이터 폴더는 레포 이름과 무관하다(Tauri 판은 `%LOCALAPPDATA%\Doki`·번들 id `io.lemoncloud.doki` 아래).
 2. 앱에 `tauri-plugin-updater` 를 넣고 시작 30초 뒤·6시간마다 확인하는 흐름과 설정 → 앱 업데이트 화면을 Tauri 판으로 옮긴다.
 3. Windows 서명을 먼저 붙인다 — 서명 없는 설치 파일을 앱이 스스로 받아 실행하게 두지 않는다.
-4. 새 버전을 태그로 내고 draft 를 **공개**한다.
+4. 새 버전을 태그로 낸다(워크플로가 공개까지 한다).
 
 ## 언인스톨
 
