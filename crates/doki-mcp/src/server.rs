@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use doki_wiki::{LinkResolver, PageCache, PageRef};
+use doki_wiki::PageCache;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
@@ -248,31 +248,13 @@ impl VaultServer {
     #[tool(
         name = "backlinks",
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "List the documents of the user's Doki vault that link to the given document with [[wiki links]]."
+        description = "List the documents of the user's Doki vault that link to the given document with [[wiki links]] (in the body or the front matter) or relative Markdown links like [text](../folder/doc.md)."
     )]
     fn backlinks(&self, Parameters(args): Parameters<PathArgs>) -> Result<String, ErrorData> {
         let rel = args.path.trim().trim_start_matches("./").to_string();
         self.inside(&rel)?;
-        let pages = doki_wiki::list_graph_pages(&self.pages, &self.vault)
+        let from = doki_wiki::backlinks(&self.pages, &self.vault, &rel)
             .map_err(|e| failed("list the vault", e))?;
-        let index: Vec<PageRef> = pages
-            .iter()
-            .map(|p| PageRef {
-                rel: p.rel.clone(),
-                slug: p.slug.clone(),
-            })
-            .collect();
-        let resolver = LinkResolver::new(&index);
-        let from: Vec<&str> = pages
-            .iter()
-            .filter(|p| p.rel != rel)
-            .filter(|p| {
-                p.links
-                    .iter()
-                    .any(|l| resolver.resolve(&l.target) == Some(rel.as_str()))
-            })
-            .map(|p| p.rel.as_str())
-            .collect();
         Ok(json!(from).to_string())
     }
 

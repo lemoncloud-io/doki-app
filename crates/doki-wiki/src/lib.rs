@@ -19,7 +19,7 @@ pub use base::{BASE_NOTE_LIMIT, BaseNoteInput, BaseSource, BaseTruncated, base_s
 pub use checkbox::{CHECKBOX_BATCH, CheckboxCount, checkbox_counts, count_checkboxes};
 pub use collate::Collator;
 pub use docs::{
-    DOC_ROOTS, DocTitle, GraphPageInput, LinkedPage, PageCache, VaultDoc, WikiListEntry,
+    DOC_ROOTS, DocTitle, GraphPageInput, LinkedPage, PageCache, VaultDoc, WikiListEntry, backlinks,
     graph_paths, is_vault_doc, list_doc_titles, list_docs, list_graph_pages, list_wiki,
     mark_vault_file_links, read_page, search_docs, vault_doc_paths, vault_mentions, wiki_pages,
 };
