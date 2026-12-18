@@ -150,6 +150,36 @@ fn vault() -> (tempfile::TempDir, std::path::PathBuf) {
 }
 
 #[test]
+fn backlinks_include_front_matter_and_relative_markdown_links() {
+    let (_tmp, vault) = vault();
+    let readme = vault.join("projects/dou/features/cloud-keys/README.md");
+    let spec = vault.join("projects/eureka-deploy/docs/self-deploy/SPEC.md");
+    fs::create_dir_all(readme.parent().unwrap()).unwrap();
+    fs::create_dir_all(spec.parent().unwrap()).unwrap();
+    fs::write(
+        &readme,
+        "---\nrelated:\n  - \"[[projects/eureka-deploy/docs/self-deploy/CONCEPT|셀프 배포]]\"\n---\n\
+         # 접속 키\n\n| 근거 |\n| --- |\n| [셀프 배포 SPEC](../../../eureka-deploy/docs/self-deploy/SPEC.md) § 2.2 |\n",
+    )
+    .unwrap();
+    fs::write(&spec, "# SPEC\n").unwrap();
+    fs::write(spec.with_file_name("CONCEPT.md"), "# CONCEPT\n").unwrap();
+    let mut mcp = Mcp::start(&vault);
+    for target in [
+        "projects/eureka-deploy/docs/self-deploy/SPEC.md",
+        "projects/eureka-deploy/docs/self-deploy/CONCEPT.md",
+    ] {
+        let back: Value =
+            serde_json::from_str(&mcp.text("backlinks", json!({ "path": target }))).unwrap();
+        assert_eq!(
+            back,
+            json!(["projects/dou/features/cloud-keys/README.md"]),
+            "{target}"
+        );
+    }
+}
+
+#[test]
 fn only_read_tools_are_offered() {
     let (_tmp, vault) = vault();
     let mut mcp = Mcp::start(&vault);

@@ -38,7 +38,7 @@ fn slug_of(rel: &str) -> String {
 }
 
 /// `a/b/../c` → `a/c` — 보관함 밖으로 나가면 None
-fn normalize(path: &str) -> Option<String> {
+pub(crate) fn normalize(path: &str) -> Option<String> {
     let mut out: Vec<&str> = Vec::new();
     for seg in path.split('/') {
         match seg {
@@ -66,7 +66,7 @@ fn relative(from_dir: &str, to: &str) -> String {
     }
 }
 
-fn dir_of(rel: &str) -> &str {
+pub(crate) fn dir_of(rel: &str) -> &str {
     rel.rfind('/').map_or("", |at| &rel[..at])
 }
 

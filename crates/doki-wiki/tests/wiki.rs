@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use doki_wiki::{
-    Collator, FrontmatterError, LinkResolver, PageCache, PageRef, SearchablePage,
+    Collator, FrontmatterError, LinkResolver, PageCache, PageRef, SearchablePage, backlinks,
     frontmatter_length, is_vault_doc, list_doc_titles, list_docs, list_wiki, parse_wiki_page,
     search_docs, search_vault, tokenize_query,
 };
@@ -431,4 +431,126 @@ fn a_vault_larger_than_the_cache_cap_is_not_parsed_again() {
     fs::write(vault.join("templates/t.md"), "# 양식\n").unwrap();
     doki_wiki::read_page(&cache, vault, "templates/t.md").unwrap();
     assert_eq!(title(), "가");
+}
+
+/// 실제 볼트의 `projects/dou/features/cloud-keys/README.md` 꼴 — 속성 블록의 `[[…]]` 와 `../../../` 마크다운 링크
+const CLOUD_KEYS_README: &str = "---\n\
+type: project\n\
+related:\n\
+  - \"[[projects/eureka-deploy/docs/self-deploy/CONCEPT|셀프 배포 하네스]] — 접속 키를 쓰는 쪽\"\n\
+---\n\
+# 접속 키\n\
+\n\
+| 할 일 | 근거 |\n\
+| --- | --- |\n\
+| 셀프 배포 권한 | [셀프 배포 SPEC](../../../eureka-deploy/docs/self-deploy/SPEC.md#22-권한) § 2.2 |\n\
+\n\
+![그림](../../../eureka-deploy/docs/self-deploy/diagram.md) [밖](https://example.com/a.md)\n\
+[보관함 밖](../../../../../outside.md) [그림 파일](./shot.png) [같은 문서](#절) [공백](./my%20note.md)\n\
+`[코드](../code.md)`\n\
+```\n\
+[울타리](../fence.md)\n\
+```\n\
+[[wiki/body-link]]\n";
+
+/// (target, heading, alias, line)
+type SeenLink<'a> = (&'a str, Option<&'a str>, Option<&'a str>, Option<u32>);
+
+#[test]
+fn front_matter_wiki_links_and_relative_markdown_links_are_kept_apart() {
+    let page = parse_wiki_page(
+        "projects/dou/features/cloud-keys/README.md",
+        CLOUD_KEYS_README,
+    );
+    // 그래프·점검이 보는 links 는 그대로 — 본문 [[…]] 하나
+    let links: Vec<(&str, Option<u32>)> = page
+        .links
+        .iter()
+        .map(|l| (l.target.as_str(), l.line))
+        .collect();
+    assert_eq!(links, [("wiki/body-link", Some(18))]);
+    let front: Vec<(&str, Option<&str>, Option<u32>)> = page
+        .frontmatter_links
+        .iter()
+        .map(|l| (l.target.as_str(), l.alias.as_deref(), l.line))
+        .collect();
+    assert_eq!(
+        front,
+        [(
+            "projects/eureka-deploy/docs/self-deploy/CONCEPT",
+            Some("셀프 배포 하네스"),
+            Some(4)
+        )]
+    );
+    let paths: Vec<SeenLink<'_>> = page
+        .path_links
+        .iter()
+        .map(|l| {
+            (
+                l.target.as_str(),
+                l.heading.as_deref(),
+                l.alias.as_deref(),
+                l.line,
+            )
+        })
+        .collect();
+    // 그림·URL·보관함 밖·md 아닌 파일·같은 문서 절·코드 안은 빠진다
+    assert_eq!(
+        paths,
+        [
+            (
+                "projects/eureka-deploy/docs/self-deploy/SPEC.md",
+                Some("22-권한"),
+                Some("셀프 배포 SPEC"),
+                Some(10)
+            ),
+            (
+                "projects/dou/features/cloud-keys/my note.md",
+                None,
+                Some("공백"),
+                Some(13)
+            ),
+        ]
+    );
+}
+
+#[test]
+fn backlinks_count_front_matter_and_relative_markdown_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = tmp.path();
+    for dir in [
+        "projects/dou/features/cloud-keys",
+        "projects/eureka-deploy/docs/self-deploy",
+        "projects/other",
+        "wiki",
+    ] {
+        fs::create_dir_all(vault.join(dir)).unwrap();
+    }
+    fs::write(
+        vault.join("projects/dou/features/cloud-keys/README.md"),
+        CLOUD_KEYS_README,
+    )
+    .unwrap();
+    for rel in [
+        "projects/eureka-deploy/docs/self-deploy/SPEC.md",
+        "projects/eureka-deploy/docs/self-deploy/CONCEPT.md",
+        "projects/other/SPEC.md",
+        "wiki/body-link.md",
+    ] {
+        fs::write(vault.join(rel), "# 문서\n").unwrap();
+    }
+    let cache = PageCache::default();
+    let back = |rel: &str| backlinks(&cache, vault, rel).unwrap();
+    let readme = ["projects/dou/features/cloud-keys/README.md".to_string()];
+    assert_eq!(
+        back("projects/eureka-deploy/docs/self-deploy/SPEC.md"),
+        readme
+    );
+    assert_eq!(
+        back("projects/eureka-deploy/docs/self-deploy/CONCEPT.md"),
+        readme
+    );
+    assert_eq!(back("wiki/body-link.md"), readme);
+    // 마크다운 링크는 경로가 같아야 — 이름만 같은 다른 SPEC 은 아니다
+    assert!(back("projects/other/SPEC.md").is_empty());
 }

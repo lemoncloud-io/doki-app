@@ -13,6 +13,8 @@ use unicode_normalization::UnicodeNormalization;
 use yaml_rust2::parser::{Event, EventReceiver, Parser};
 use yaml_rust2::{Yaml, YamlLoader};
 
+use crate::relink::{dir_of, normalize};
+
 static FRONTMATTER_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^---\r?\n((?s:.*?))\r?\n---(?:\r?\n|$)").expect("frontmatter pattern")
 });
@@ -24,6 +26,11 @@ static FENCE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)```.*?```|~~~.*?~~~").expect("fence pattern"));
 static INLINE_CODE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"`[^`\n]*`").expect("inline code pattern"));
+/// `[글](경로)`·`![그림](경로)` — 1 = 그림 표시 `!`, 2 = 글, 3 = `<경로>`, 4 = 경로. 꼬리 제목 `"…"` 은 버린다
+static MD_LINK_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)"#)
+        .expect("markdown link pattern")
+});
 static HEADING_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?mR)^#\s+(.+?)\s*$").expect("heading pattern"));
 
@@ -69,9 +76,15 @@ pub struct WikiPage {
     pub frontmatter_error: Option<FrontmatterError>,
     pub body: String,
     pub links: Vec<WikiLink>,
+    /// 속성 블록 안의 `[[링크]]`(줄 번호는 원문 그대로) — `links` 와 따로 둔다. 그래프·점검은 세지 않고 MCP backlinks 만 쓴다
+    #[serde(skip)]
+    pub frontmatter_links: Vec<WikiLink>,
+    /// 본문의 마크다운 상대 경로 링크 — target 은 문서 자리로 푼 보관함 경로(`projects/a/b.md`). 쓰는 곳은 위와 같다
+    #[serde(skip)]
+    pub path_links: Vec<WikiLink>,
 }
 
-fn nfc(text: &str) -> String {
+pub(crate) fn nfc(text: &str) -> String {
     text.nfc().collect()
 }
 
@@ -115,6 +128,52 @@ fn extract_links(text: &str) -> Vec<WikiLink> {
                 line: Some(line),
                 vault_file: None,
             }
+        })
+        .collect()
+}
+
+/// 마크다운 상대 경로 링크 `[글](../a/b.md#절)` — `rel` 의 폴더 기준으로 풀어 보관함 경로로. `.md` 만 남기고
+/// URL·`/` 로 시작하는 경로·그림·코드 안·보관함 밖은 뺀다(URL 판정·`%20` 은 relink.rs 이름 바꾼 뒤 고침과 같은 규칙)
+fn extract_path_links(rel: &str, text: &str) -> Vec<WikiLink> {
+    if !text.contains("](") {
+        return Vec::new();
+    }
+    let fenced = mask(text, &FENCE_RE);
+    let masked = mask(&fenced, &INLINE_CODE_RE);
+    let dir = dir_of(rel);
+    let mut line = 1u32;
+    let mut counted = 0usize;
+    MD_LINK_RE
+        .captures_iter(&masked)
+        .filter_map(|caps| {
+            let whole = caps.get(0)?;
+            line += u32::try_from(masked[counted..whole.start()].matches('\n').count())
+                .unwrap_or(u32::MAX);
+            counted = whole.start();
+            if !caps[1].is_empty() {
+                return None;
+            }
+            let raw = caps.get(3).or_else(|| caps.get(4))?.as_str();
+            if raw.contains("://") || raw.starts_with('/') || raw.starts_with("mailto:") {
+                return None;
+            }
+            let (path, heading) = raw
+                .split_once('#')
+                .map_or((raw, None), |(path, heading)| (path, Some(heading)));
+            let path = path.replace("%20", " ");
+            if !path.to_lowercase().ends_with(".md") {
+                return None;
+            }
+            let target = normalize(&format!("{dir}/{path}"))?;
+            // 가린 글자(인라인 코드)가 섞인 글은 별칭으로 쓰지 않는다
+            let alias = caps[2].trim();
+            Some(WikiLink {
+                target: nfc(&target),
+                heading: heading.filter(|h| !h.is_empty()).map(nfc),
+                alias: (!alias.is_empty() && !alias.contains('\0')).then(|| nfc(alias)),
+                line: Some(line),
+                vault_file: None,
+            })
         })
         .collect()
 }
@@ -290,7 +349,11 @@ pub fn parse_wiki_page(rel: &str, text: &str) -> WikiPage {
         }
     }
     let title = extract_title(frontmatter.as_ref(), body, &slug);
-    let links = extract_links(&link_source(text, block));
+    let source = link_source(text, block);
+    let links = extract_links(&source);
+    let path_links = extract_path_links(rel, &source);
+    // 속성 블록은 원문 첫 줄부터라 줄 번호가 그대로 맞는다
+    let frontmatter_links = block.map_or_else(Vec::new, extract_links);
     WikiPage {
         rel: rel.to_string(),
         slug,
@@ -299,6 +362,8 @@ pub fn parse_wiki_page(rel: &str, text: &str) -> WikiPage {
         frontmatter_error,
         body: body.to_string(),
         links,
+        frontmatter_links,
+        path_links,
     }
 }
 
