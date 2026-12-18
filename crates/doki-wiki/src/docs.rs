@@ -621,7 +621,8 @@ pub fn list_graph_pages(cache: &PageCache, vault: &Path) -> io::Result<Vec<Graph
 }
 
 /// `rel` 을 가리키는 보관함 문서(그래프가 보는 md 전체, 경로순) — 본문·속성 블록의 `[[링크]]`(Obsidian 규칙으로 풂)와
-/// 본문의 마크다운 상대 경로 링크(경로가 같아야). 그래프·점검의 `links` 는 그대로 두고 MCP backlinks 만 넓힌다
+/// 본문의 마크다운 상대 경로 링크(경로가 같아야 — `[[링크]]` 해석처럼 대소문자는 가리지 않는다. macOS·Windows 기본
+/// 파일 시스템에서 그 링크가 열리므로). 그래프·점검의 `links` 는 그대로 두고 MCP backlinks 만 넓힌다
 pub fn backlinks(cache: &PageCache, vault: &Path, rel: &str) -> io::Result<Vec<String>> {
     let cached = cache.read_all(vault, &graph_paths(vault)?)?;
     let pages: Vec<&WikiPage> = cached.iter().map(|c| &c.page.page).collect();
@@ -633,7 +634,7 @@ pub fn backlinks(cache: &PageCache, vault: &Path, rel: &str) -> io::Result<Vec<S
         })
         .collect();
     let resolver = LinkResolver::new(&index);
-    let wanted = nfc(rel);
+    let wanted = nfc(rel).to_lowercase();
     let mut from: Vec<String> = pages
         .iter()
         .filter(|p| p.rel != rel)
@@ -642,7 +643,9 @@ pub fn backlinks(cache: &PageCache, vault: &Path, rel: &str) -> io::Result<Vec<S
                 .iter()
                 .chain(&p.frontmatter_links)
                 .any(|l| resolver.resolve(&l.target) == Some(rel))
-                || p.path_links.iter().any(|l| l.target == wanted)
+                || p.path_links
+                    .iter()
+                    .any(|l| l.target.to_lowercase() == wanted)
         })
         .map(|p| p.rel.clone())
         .collect();

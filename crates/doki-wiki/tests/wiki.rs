@@ -539,6 +539,12 @@ fn backlinks_count_front_matter_and_relative_markdown_links() {
     ] {
         fs::write(vault.join(rel), "# 문서\n").unwrap();
     }
+    // 대소문자만 다른 경로도 같은 문서다(`[[링크]]` 해석과 같다)
+    fs::write(
+        vault.join("projects/other/case.md"),
+        "[다른 꼴](../../WIKI/Body-Link.md)\n",
+    )
+    .unwrap();
     let cache = PageCache::default();
     let back = |rel: &str| backlinks(&cache, vault, rel).unwrap();
     let readme = ["projects/dou/features/cloud-keys/README.md".to_string()];
@@ -550,7 +556,10 @@ fn backlinks_count_front_matter_and_relative_markdown_links() {
         back("projects/eureka-deploy/docs/self-deploy/CONCEPT.md"),
         readme
     );
-    assert_eq!(back("wiki/body-link.md"), readme);
+    assert_eq!(
+        back("wiki/body-link.md"),
+        [readme[0].clone(), "projects/other/case.md".to_string()]
+    );
     // 마크다운 링크는 경로가 같아야 — 이름만 같은 다른 SPEC 은 아니다
     assert!(back("projects/other/SPEC.md").is_empty());
 }
