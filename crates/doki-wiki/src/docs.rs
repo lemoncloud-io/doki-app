@@ -14,7 +14,9 @@ use specta::Type;
 
 use crate::collate::Collator;
 use crate::par::{par_map, par_map_heavy};
-use crate::parse::{FrontmatterError, LinkResolver, PageRef, WikiLink, WikiPage, parse_wiki_page};
+use crate::parse::{
+    FrontmatterError, LinkResolver, PageRef, WikiLink, WikiPage, nfc, parse_wiki_page,
+};
 use crate::search::{SearchEntry, SearchHit, SearchText, SearchablePage, search_entries};
 use crate::tags::page_tags;
 
@@ -616,6 +618,40 @@ pub fn list_graph_pages(cache: &PageCache, vault: &Path) -> io::Result<Vec<Graph
     pages.sort_by(|a, b| collator.cmp(&a.rel, &b.rel));
     mark_vault_file_links(vault, &mut pages);
     Ok(pages)
+}
+
+/// `rel` 을 가리키는 보관함 문서(그래프가 보는 md 전체, 경로순) — 본문·속성 블록의 `[[링크]]`(Obsidian 규칙으로 풂)와
+/// 본문의 마크다운 상대 경로 링크(경로가 같아야 — `[[링크]]` 해석처럼 대소문자는 가리지 않는다. macOS·Windows 기본
+/// 파일 시스템에서 그 링크가 열리므로). 그래프·점검의 `links` 는 그대로 두고 MCP backlinks 만 넓힌다
+pub fn backlinks(cache: &PageCache, vault: &Path, rel: &str) -> io::Result<Vec<String>> {
+    let cached = cache.read_all(vault, &graph_paths(vault)?)?;
+    let pages: Vec<&WikiPage> = cached.iter().map(|c| &c.page.page).collect();
+    let index: Vec<PageRef> = pages
+        .iter()
+        .map(|p| PageRef {
+            rel: p.rel.clone(),
+            slug: p.slug.clone(),
+        })
+        .collect();
+    let resolver = LinkResolver::new(&index);
+    let wanted = nfc(rel).to_lowercase();
+    let mut from: Vec<String> = pages
+        .iter()
+        .filter(|p| p.rel != rel)
+        .filter(|p| {
+            p.links
+                .iter()
+                .chain(&p.frontmatter_links)
+                .any(|l| resolver.resolve(&l.target) == Some(rel))
+                || p.path_links
+                    .iter()
+                    .any(|l| l.target.to_lowercase() == wanted)
+        })
+        .map(|p| p.rel.clone())
+        .collect();
+    let collator = Collator::new();
+    from.sort_by(|a, b| collator.cmp(a, b));
+    Ok(from)
 }
 
 /// `wiki/` 하위 모든 md 의 파싱 결과(본문 포함) — 구조 점검 입력. 보관함 파일 링크 표시까지
