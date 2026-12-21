@@ -220,3 +220,17 @@ fn the_mac_uninstaller_removes_the_app_and_only_the_cli_it_installed() {
         String::from_utf8_lossy(&check.stdout)
     );
 }
+
+#[test]
+fn windows_regression_cli_cleanup_requires_interactive_consent() {
+    let hooks = read("build/installer.nsh").replace("\r\n", "\n");
+    let pre = hooks
+        .split("!macro NSIS_HOOK_PREUNINSTALL")
+        .nth(1)
+        .unwrap()
+        .split("!macroend")
+        .next()
+        .unwrap();
+    assert!(pre.contains("${If} $UpdateMode <> 1\n  ${AndIfNot} ${Silent}\n  ${AndIf} $PassiveMode <> 1\n    !insertmacro dokiReadMarker"));
+    assert!(pre.contains("IDYES dokiCliConfirmed\n      StrCpy $dokiDeleteCli \"0\""));
+}

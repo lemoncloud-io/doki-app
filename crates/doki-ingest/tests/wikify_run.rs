@@ -637,15 +637,33 @@ async fn same_content_skips_the_draft_and_still_succeeds() {
 
 #[tokio::test]
 async fn a_reclipped_source_updates_the_note_that_cites_it() {
+    check_reclip("\n", "---").await;
+}
+
+#[tokio::test]
+async fn windows_regression_crlf_sources() {
+    check_reclip("\r\n", "---").await;
+    for eol in ["\n", "\r\n"] {
+        check_reclip(eol, "---  ").await;
+    }
+}
+
+async fn check_reclip(eol: &str, close: &str) {
+    let lines = |text: String| text.replace('\n', eol);
     let v = Vault::new(&[
-        ("raw/old.md", &clipping("가", "https://ex.com/a", "옛 본문")),
+        (
+            "raw/old.md",
+            &lines(clipping("가", "https://ex.com/a", "옛 본문")),
+        ),
         (
             "wiki/ga.md",
-            "---\ntype: concept\ntopics: []\nstatus: stub\nsources:\n  - \"raw/old.md\"\ncreated: \"2026-01-02\"\nupdated: \"2026-01-02\"\n---\n\n# 가\n",
+            &lines(format!(
+                "---\ntype: concept\ntopics: []\nstatus: stub\nsources:\n  - \"raw/old.md\"\ncreated: \"2026-01-02\"\nupdated: \"2026-01-02\"\n{close}\n\n# 가\n"
+            )),
         ),
         (
             "Clippings/new.md",
-            &clipping("가", "https://ex.com/a", "새 본문"),
+            &lines(clipping("가", "https://ex.com/a", "새 본문")),
         ),
     ]);
     let runner = Fake::new(&v.path, vec![Reply::Text(page("ga", "가 개정", "misc"))]);

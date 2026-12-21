@@ -18,12 +18,14 @@ export const vaultFileIndex = (rels: readonly string[]): VaultFileIndex =>
  */
 export const vaultPathIn = (code: string, files: VaultFileIndex): string | null => {
   const text = code.trim().normalize('NFC').replaceAll('\\', '/').replace(/^\.\//, '')
-  if (text === '' || /\s/.test(text)) return null
+  if (text === '' || /[\r\n\t]/.test(text)) return null
   const segments = text.split('/')
   if (segments.includes('..')) return null
   const exact = files.get(text)
   if (exact !== undefined) return exact
   if (!/^(\/|~\/|[A-Za-z]:\/)/.test(text)) return null
+  // 실행 파일 뒤에 다른 절대경로를 인자로 준 명령은 링크로 만들지 않는다.
+  if (/\s["']?(?:[A-Za-z]:|~)?\//.test(text)) return null
   // 긴 꼬리부터 본다
   for (let at = 1; at < segments.length - 1; at++) {
     const found = files.get(segments.slice(at).join('/'))

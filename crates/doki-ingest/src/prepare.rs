@@ -80,11 +80,24 @@ fn author_of(git: &Git, vault: &Path) -> String {
     slugify(if user.is_empty() { "note" } else { &user })
 }
 
-/// 맨 위 `---\n … \n---` 의 YAML — 맵이 아니거나 깨졌으면 None
+/// 속성 경계만 검사하고 본문 줄바꿈은 그대로 둔다.
+fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
+    let rest = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))?;
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim_end() == "---" {
+            return Some((&rest[..offset], &rest[offset + line.len()..]));
+        }
+        offset += line.len();
+    }
+    None
+}
+
 pub(crate) fn frontmatter_yaml(text: &str) -> Option<Yaml> {
-    let rest = text.strip_prefix("---\n")?;
-    let close = rest.find("\n---")?;
-    match load_yaml(&rest[..close]) {
+    let (yaml, _) = split_frontmatter(text)?;
+    match load_yaml(yaml) {
         Ok(Some(doc @ Yaml::Hash(_))) => Some(doc),
         _ => None,
     }
@@ -101,16 +114,7 @@ fn str_field(fm: Option<&Yaml>, key: &str) -> Option<String> {
 
 /// 속성 블록 뒤 본문 — 닫는 줄이 없으면 전문
 pub(crate) fn body_of(text: &str) -> &str {
-    let Some(rest) = text.strip_prefix("---\n") else {
-        return text;
-    };
-    match rest.find("\n---") {
-        None => text,
-        Some(close) => {
-            let body = &rest[close + 4..];
-            body.strip_prefix('\n').unwrap_or(body)
-        }
-    }
+    split_frontmatter(text).map_or(text, |(_, body)| body)
 }
 
 fn read_lossy(path: &Path) -> Option<String> {

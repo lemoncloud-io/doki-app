@@ -118,9 +118,15 @@ pub fn cli_candidates(
     env: &Env,
     windows: bool,
 ) -> Vec<String> {
-    let names: Vec<String> = if windows {
-        env_get(env, "PATHEXT", windows)
-            .unwrap_or(DEFAULT_PATHEXT)
+    let pathext = env_get(env, "PATHEXT", windows).unwrap_or(DEFAULT_PATHEXT);
+    let explicit = windows
+        && name.rfind('.').is_some_and(|at| {
+            pathext
+                .split(';')
+                .any(|ext| ext.eq_ignore_ascii_case(&name[at..]))
+        });
+    let names: Vec<String> = if windows && !explicit {
+        pathext
             .split(';')
             .filter(|e| !e.is_empty())
             .map(|ext| format!("{name}{}", ext.to_lowercase()))
@@ -130,7 +136,9 @@ pub fn cli_candidates(
     };
     let home = env_get(env, if windows { "USERPROFILE" } else { "HOME" }, windows);
     let npm_cli = matches!(name, "pi" | "opencode");
-    let known: Vec<Option<String>> = if windows {
+    let known: Vec<Option<String>> = if explicit {
+        Vec::new()
+    } else if windows {
         vec![
             home.map(|h| join(true, &[h, ".local", "bin", &format!("{name}.exe")])),
             env_get(env, "APPDATA", true).map(|a| join(true, &[a, "npm", &format!("{name}.cmd")])),
@@ -333,5 +341,19 @@ pub async fn resolve_cli(engine: EngineKind, override_path: Option<&str>, env: &
         kind,
         label: engine.label().to_string(),
         detail,
+    }
+}
+
+#[test]
+fn windows_regression_explicit_extensions() {
+    let env = Env::from([
+        ("Path".into(), r"C:\My Tools".into()),
+        ("PATHEXT".into(), ".EXE;.CMD".into()),
+    ]);
+    for name in ["node.exe", "npm.cmd", "NODE.ExE"] {
+        assert_eq!(
+            cli_candidates(name, None, &env, true),
+            [format!(r"C:\My Tools\{name}")]
+        );
     }
 }

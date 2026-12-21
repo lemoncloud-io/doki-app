@@ -345,12 +345,7 @@ export const FileTree = (): React.JSX.Element => {
     setDropTarget(dropFolderOf(row))
   }, [])
 
-  const onDropRow = useCallback((e: React.DragEvent, row: TreeRow | null): void => {
-    const rel = e.dataTransfer.getData(DRAG_TYPE)
-    setDropTarget(null)
-    if (!rel) return
-    e.preventDefault()
-    e.stopPropagation()
+  const move = useCallback((rel: string, row: TreeRow | null): void => {
     const folder = dropFolderOf(row)
     if (folder === parentOf(rel)) return
     void latest.current.change(
@@ -359,6 +354,47 @@ export const FileTree = (): React.JSX.Element => {
       getT().files.moveFailed
     )
   }, [])
+
+  const onDropRow = useCallback(
+    (e: React.DragEvent, row: TreeRow | null): void => {
+      const rel = e.dataTransfer.getData(DRAG_TYPE)
+      setDropTarget(null)
+      if (!rel) return
+      e.preventDefault()
+      e.stopPropagation()
+      move(rel, row)
+    },
+    [move]
+  )
+
+  // WebView2에서는 외부 파일을 받는 Tauri가 HTML5 drop을 대신한다.
+  // 내부 이동만 포인터로 처리하고, 캡처 중 실제 목적지는 화면 좌표로 찾는다.
+  const drag = useRef<{ id: number; rel: string; x: number; y: number; active: boolean } | null>(
+    null
+  )
+  const suppressClick = useRef(false)
+  const cancelDrag = (): void => {
+    drag.current = null
+    setDropTarget(null)
+  }
+  const pointerDrop = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const from = drag.current
+    if (!from || from.id !== e.pointerId) return
+    if (!from.active && Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 5) {
+      from.active = true
+      suppressClick.current = true
+    }
+    const hit = document.elementFromPoint(e.clientX, e.clientY)
+    const item = hit?.closest('[role="treeitem"]')
+    const row = item ? rows.find(({ node }) => item.id === `tree-item-${node.rel}`) : null
+    const inside = from.active && e.currentTarget.contains(hit) && row !== undefined
+    if (e.type === 'pointerup') {
+      cancelDrag()
+      if (inside) move(from.rel, row)
+    } else {
+      setDropTarget(inside ? dropFolderOf(row) : null)
+    }
+  }
 
   // 이름을 받는 중인 행 — 아직 디스크에 없다. 만들 폴더 바로 안쪽 깊이로 그린다
   const pendingDepth =
@@ -475,7 +511,40 @@ export const FileTree = (): React.JSX.Element => {
           <div
             role="tree"
             aria-label={t.files.treeLabel}
-            onKeyDown={onKeyDown}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && drag.current) cancelDrag()
+              else onKeyDown(e)
+            }}
+            onPointerDown={(e) => {
+              suppressClick.current = false
+              if (
+                !navigator.userAgent.includes('Windows') ||
+                e.button !== 0 ||
+                e.pointerType === 'touch'
+              )
+                return
+              const item = (e.target as Element).closest<HTMLElement>('[role="treeitem"]')
+              if (!item?.draggable) return
+              item.setPointerCapture(e.pointerId)
+              drag.current = {
+                id: e.pointerId,
+                rel: item.id.slice('tree-item-'.length),
+                x: e.clientX,
+                y: e.clientY,
+                active: false
+              }
+            }}
+            onDragStartCapture={(e) => {
+              if (drag.current) e.preventDefault()
+            }}
+            onPointerMove={pointerDrop}
+            onPointerUp={pointerDrop}
+            onPointerCancel={cancelDrag}
+            onLostPointerCapture={cancelDrag}
+            onClickCapture={(e) => {
+              if (suppressClick.current && e.detail > 0) e.stopPropagation()
+              suppressClick.current = false
+            }}
             // 행 밖(목록 아래 빈 곳)에 놓으면 보관함 맨 위로 옮긴다
             onDragOver={(e) => onDragOverRow(e, null)}
             onDrop={(e) => onDropRow(e, null)}
