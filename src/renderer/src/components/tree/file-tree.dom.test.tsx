@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 탭을 바꾸면 사이드바가 그 파일까지 따라간다 — 접힌 폴더는 펴지고, 행은 보이는 자리로 온다.
 // 스크롤은 초점을 옮기지 않는다: 글을 쓰다 탭을 바꿨을 때 커서가 트리로 끌려가면 안 된다.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { VaultTreeEntry } from '../../../../shared/ipc-contract'
@@ -485,4 +485,37 @@ describe('FileTree — 문서 머리 메뉴가 시킨 일', () => {
     mount()
     expect(at('tree-rename-input')).toBeNull()
   })
+})
+
+it('windows_regression moves a row without HTML5 drop, ignoring small moves and cancellation', () => {
+  const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows NT 10.0')
+  try {
+    const move = vi.fn(() => new Promise<never>(() => {}))
+    window.api.moveVaultEntry = move
+    const view = mount()
+    const file = view.querySelector<HTMLElement>('[id="tree-item-readme.md"]')!
+    const folder = view.querySelector<HTMLElement>('[id="tree-item-wiki"]')!
+    file.setPointerCapture = vi.fn()
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => folder })
+    const pointer = (type: string, x: number): void => {
+      act(() => {
+        file.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x }))
+      })
+    }
+    pointer('pointerdown', 0)
+    pointer('pointermove', 1)
+    pointer('pointerup', 1)
+    pointer('pointerdown', 0)
+    pointer('pointermove', 50)
+    pointer('pointercancel', 50)
+    pointer('pointerup', 50)
+    expect(move).not.toHaveBeenCalled()
+    pointer('pointerdown', 0)
+    pointer('pointermove', 50)
+    pointer('pointerup', 50)
+    expect(move).toHaveBeenCalledExactlyOnceWith('readme.md', 'wiki')
+  } finally {
+    ua.mockRestore()
+    Reflect.deleteProperty(document, 'elementFromPoint')
+  }
 })

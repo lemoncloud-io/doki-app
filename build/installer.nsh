@@ -51,17 +51,17 @@ Var dokiQuestion
   StrCpy $dokiCodex "0"
   StrCpy $dokiCodexConfig "0"
   StrCpy $dokiDeleteCli "0"
+  ; CLI와 개인 기록은 대화형 제거에서 동의한 경우에만 지운다.
   ${If} $UpdateMode <> 1
+  ${AndIfNot} ${Silent}
+  ${AndIf} $PassiveMode <> 1
     !insertmacro dokiReadMarker "claude" $dokiClaude
     !insertmacro dokiReadMarker "claude.config" $dokiClaudeConfig
     !insertmacro dokiReadMarker "codex" $dokiCodex
     !insertmacro dokiReadMarker "codex.config" $dokiCodexConfig
 
-    ; 사람이 보는 언인스톨이면 한 번 묻는다. 무인(/S)·passive(/P)는 묻지 않고 지운다 — 마커가 있는 것은 이 앱이 깐 것이다.
     ; 점프는 레이블로 — 상대 오프셋(+2)은 사이에 한 줄만 끼어도 "아니오"가 삭제로 뒤집힌다.
     ${If} $dokiDeleteCli == "1"
-    ${AndIfNot} ${Silent}
-    ${AndIf} $PassiveMode <> 1
       StrCpy $dokiQuestion "Doki 가 설치한 Claude·Codex CLI 도 같이 지울까요?$\r$\nAlso remove the Claude/Codex CLI that Doki installed?"
       ${If} $dokiClaudeConfig == "1"
       ${OrIf} $dokiCodexConfig == "1"

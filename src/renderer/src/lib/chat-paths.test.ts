@@ -46,3 +46,13 @@ describe('vaultPathIn', () => {
     expect(vaultPathIn('/Users/tak/../outputs/report.html', files)).toBeNull()
   })
 })
+
+it('windows_regression links existing files with spaces and rejects multiline snippets', () => {
+  const rel = 'outputs/my report.html'
+  const index = vaultFileIndex([rel])
+  expect(vaultPathIn('C:\\Users\\Kim Min\\outputs\\my report.html', index)).toBe(rel)
+  expect(vaultPathIn(rel, index)).toBe(rel)
+  expect(vaultPathIn('C:/tools/node.exe C:/vault/outputs/my report.html', index)).toBeNull()
+  expect(vaultPathIn('/usr/bin/open /vault/outputs/my report.html', index)).toBeNull()
+  expect(vaultPathIn('C:\\Users\\Kim\nMin\\outputs\\my report.html', index)).toBeNull()
+})
