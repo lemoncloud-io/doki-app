@@ -24,7 +24,7 @@ import { useSetup } from '../../hooks/use-setup'
 import { setupComplete } from '../../lib/start-steps'
 import { knowledgeBadge, knowledgeBadgeLabel, useKnowledgeCounts } from '../../lib/knowledge-badge'
 import { SidebarPanes } from './sidebar-panes'
-import { RailButton, SidebarRail } from './sidebar-rail'
+import { RailButton, RailItems, SidebarRail } from './sidebar-rail'
 import { RAIL_WIDTH } from './shell-fit'
 import { PanelResizeHandle } from './panel-resize-handle'
 import { StatusDot } from './settings-section'
@@ -139,50 +139,49 @@ export const Sidebar = ({
           </>
         }
       >
-        {/* 준비가 덜 끝났으면 맨 위 — 처음 쓰는 사람이 다음 할 일을 먼저 본다 */}
-        {showStart && (
-          <RailButton
-            id="start"
-            label={t.views.start}
-            icon={ListChecks}
-            active={view === 'start'}
-            onClick={() => setView('start')}
-          />
-        )}
-        <RailButton
-          id="files"
-          label={t.files.panes.files}
-          icon={Files}
-          active={onDoc && pane === 'files'}
-          onClick={() => openPane('files')}
+        <RailItems
+          hidden={hidden}
+          items={{
+            start: showStart
+              ? {
+                  label: t.views.start,
+                  icon: ListChecks,
+                  active: view === 'start',
+                  onClick: () => setView('start')
+                }
+              : null,
+            files: {
+              label: t.files.panes.files,
+              icon: Files,
+              active: onDoc && pane === 'files',
+              onClick: () => openPane('files')
+            },
+            tags: {
+              label: t.files.panes.tags,
+              icon: Hash,
+              active: onDoc && pane === 'tags',
+              onClick: () => openPane('tags')
+            },
+            knowledge: {
+              label: t.views.knowledge,
+              title: t.shell.knowledgeHint,
+              icon: Boxes,
+              active: view === 'knowledge',
+              badge,
+              detail: knowledgeBadgeLabel(counts),
+              onClick: () => setView('knowledge')
+            },
+            tools: showTools
+              ? {
+                  label: t.views.tools,
+                  title: t.shell.toolsHint,
+                  icon: Shapes,
+                  active: view === 'tools',
+                  onClick: () => setView('tools')
+                }
+              : null
+          }}
         />
-        <RailButton
-          id="tags"
-          label={t.files.panes.tags}
-          icon={Hash}
-          active={onDoc && pane === 'tags'}
-          onClick={() => openPane('tags')}
-        />
-        <RailButton
-          id="knowledge"
-          label={t.views.knowledge}
-          title={t.shell.knowledgeHint}
-          icon={Boxes}
-          active={view === 'knowledge'}
-          badge={badge}
-          detail={knowledgeBadgeLabel(counts)}
-          onClick={() => setView('knowledge')}
-        />
-        {showTools && (
-          <RailButton
-            id="tools"
-            label={t.views.tools}
-            title={t.shell.toolsHint}
-            icon={Shapes}
-            active={view === 'tools'}
-            onClick={() => setView('tools')}
-          />
-        )}
       </SidebarRail>
 
       <div

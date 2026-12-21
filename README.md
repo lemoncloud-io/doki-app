@@ -100,6 +100,7 @@ Growth replay redraws the graph from the first page to today along the links you
 - A live-preview Markdown editor: `[[` autocomplete, templates, image paste, and AI edits on a selection.
 - Link previews on hover, backlinks, broken links and unlinked mentions. Renaming a document or folder updates the `[[links]]` and relative Markdown links that point to it, in the same history entry.
 - Tabs, side-by-side split, web tabs, tags, and a Focus mode that hides everything but the document.
+- Drag sidebar items to reorder them. Press ⌘1, ⌘2, etc. from the top, or ⌥⌘1–9 for document tabs. On Windows use Ctrl and Ctrl+Alt respectively.
 - Previews for images, PDF, audio, video, Word and PowerPoint. Open Bases (`.base`) files as a table, cards, a list or a kanban board.
 - Every document has a history: compare versions and restore any of them.
 

@@ -9,6 +9,8 @@ import { getT } from './i18n'
 
 const isMac = navigator.userAgent.includes('Mac')
 const MOD = isMac ? '⌘' : 'Ctrl+'
+export const railKeys = (n: number): string => `${MOD}${n}`
+export const railAriaKeys = (n: number): string => `${isMac ? 'Meta' : 'Control'}+${n}`
 const ALT = isMac ? '⌥⌘' : 'Ctrl+Alt+'
 
 /** 키가 눌린 자리 — 글을 고치는 중이면 대부분 명령이 양보한다 */
@@ -33,6 +35,10 @@ export type Command = {
   run: (s: WorkbenchState) => void
 }
 
+const railButton = (n: number): HTMLButtonElement | null => {
+  const button = document.querySelector<HTMLButtonElement>(`button[data-rail-slot="${n}"]`)
+  return button?.closest('[aria-hidden="true"], [inert]') ? null : button
+}
 const noEdit = (_s: WorkbenchState, g: KeyGuard): boolean => !g.editing
 const onPage = (s: WorkbenchState): boolean => s.view === 'doc' && s.selectedPage !== null
 const activeTabId = (s: WorkbenchState): string => s.tabs[s.tabAt].id
@@ -185,13 +191,26 @@ export const COMMANDS: Command[] = [
     keys: `${ALT}]`,
     run: (s) => s.openTab(s.tabs[(s.tabAt + 1) % s.tabs.length].id)
   },
+  // 렌더된 순서로 찾는다. 클릭과 같은 경로라 패널 펼침·이동 확인도 그대로 따른다.
+  ...[1, 2, 3, 4, 5].map((n): Command => ({
+    id: `rail-${n}`,
+    get label() {
+      return getT().commands.rail
+    },
+    shortcut: { code: `Digit${n}` },
+    keys: n === 1 ? `${MOD}1–5` : undefined,
+    hidden: true,
+    when: (s, g) => noEdit(s, g) && !s.settingsOpen && railButton(n) !== null,
+    run: () => railButton(n)?.click()
+  })),
   // 숫자 탭 이동 — 브라우저와 같이 1–8은 그 자리, 9는 막탭. 없는 번호는 가만히 있다
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n): Command => ({
     id: `tab-${n}`,
     get label() {
       return getT().commands.tabN(n)
     },
-    shortcut: { code: `Digit${n}` },
+    shortcut: { code: `Digit${n}`, alt: true },
+    keys: `${ALT}${n}`,
     hidden: true,
     when: noEdit,
     run: (s) => {
@@ -204,7 +223,8 @@ export const COMMANDS: Command[] = [
     get label() {
       return getT().commands.tabLast
     },
-    shortcut: { code: 'Digit9' },
+    shortcut: { code: 'Digit9', alt: true },
+    keys: `${ALT}9`,
     hidden: true,
     when: noEdit,
     run: (s) => {

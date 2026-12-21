@@ -14,6 +14,8 @@ export const commands = {
   tabClose: '이 탭 닫기',
   tabPrev: '왼쪽 탭으로',
   tabNext: '오른쪽 탭으로',
+  rail: '왼쪽 메뉴로 이동',
+  reorder: '끌거나 Alt+↑↓로 순서 변경',
   tabN: (n: number): string => `${n}번째 탭으로`,
   tabLast: '마지막 탭으로',
   settings: '설정 열기'

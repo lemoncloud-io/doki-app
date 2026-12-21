@@ -1,5 +1,8 @@
 // 사이드바 맨 왼쪽 레일 — 로고 아래로 아이콘 칸이 서고, 칸마다 아래에 글자가 붙는다.
 // 아이콘만 있는 레일은 처음 여는 사람이 뜻을 배워야 해서 글자를 늘 보인다(2026-12-08 — 그 전 "글자 메뉴" 결정을 레일+글자로 바꿨다).
+import { useRef, useState } from 'react'
+import { railAriaKeys, railKeys } from '../../lib/commands'
+import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/utils'
 import { RAIL_WIDTH } from './shell-fit'
 
@@ -14,6 +17,7 @@ type RailButtonProps = {
   /** 마우스를 올리면 보이는 설명 */
   title?: string
   onClick: () => void
+  buttonProps?: React.ButtonHTMLAttributes<HTMLButtonElement> & { 'data-rail-slot'?: number }
 }
 
 /**
@@ -72,7 +76,8 @@ export const RailButton = ({
   badge,
   detail,
   title,
-  onClick
+  onClick,
+  buttonProps
 }: RailButtonProps): React.JSX.Element => (
   <button
     type="button"
@@ -80,7 +85,8 @@ export const RailButton = ({
     aria-current={active ? 'page' : undefined}
     title={title && detail ? `${title} — ${detail}` : (title ?? detail)}
     onClick={onClick}
-    className={RAIL_ITEM}
+    {...buttonProps}
+    className={cn(RAIL_ITEM, buttonProps?.className)}
   >
     <RailItemInner id={id} label={label} icon={icon} active={active} badge={badge} />
     {detail && (
@@ -118,3 +124,122 @@ export const SidebarRail = ({
     {bottom}
   </nav>
 )
+
+const DEFAULT_ORDER = ['start', 'files', 'tags', 'knowledge', 'tools'] as const
+type Item = (typeof DEFAULT_ORDER)[number]
+const ORDER_KEY = 'doki.railOrder'
+
+const readOrder = (): Item[] => {
+  try {
+    const stored = localStorage.getItem(ORDER_KEY)?.split(',') ?? []
+    return [
+      ...new Set([
+        ...stored.filter((id): id is Item => DEFAULT_ORDER.some((key) => key === id)),
+        ...DEFAULT_ORDER
+      ])
+    ]
+  } catch {
+    return [...DEFAULT_ORDER]
+  }
+}
+
+export const RailItems = ({
+  items,
+  hidden
+}: {
+  items: Record<Item, Omit<RailButtonProps, 'id' | 'buttonProps'> | null>
+  hidden: boolean
+}): React.JSX.Element => {
+  const t = useT()
+  const [order, setOrder] = useState(readOrder)
+  const visible = order.filter((id) => items[id])
+  const [target, setTarget] = useState<Item | null>(null)
+  const press = useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
+
+  const move = (from: Item, to: Item): void => {
+    if (from === to) return
+    // 보이지 않는 칸의 자리는 유지한다
+    const sorted = visible.filter((id) => id !== from)
+    sorted.splice(visible.indexOf(to), 0, from)
+    const next = order.map((id) => (items[id] ? sorted[visible.indexOf(id)] : id))
+    setOrder(next)
+    try {
+      localStorage.setItem(ORDER_KEY, next.join(','))
+    } catch {
+      // 저장이 막혀도 이번 창에서는 순서를 유지한다
+    }
+  }
+  const itemAt = (e: React.PointerEvent): Item | null => {
+    const button = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest<HTMLElement>('[data-rail-slot]')
+    return visible[Number(button?.dataset.railSlot) - 1] ?? null
+  }
+  return (
+    <>
+      {visible.map((id, index) => {
+        const item = items[id]!
+        const slot = index + 1
+        return (
+          <RailButton
+            key={id}
+            id={id}
+            {...item}
+            title={`${item.title ?? item.label} (${railKeys(slot)}) · ${t.commands.reorder}`}
+            buttonProps={{
+              'data-rail-slot': hidden ? undefined : slot,
+              'aria-keyshortcuts': railAriaKeys(slot),
+              className: cn(
+                'select-none',
+                target === id && 'bg-accent ring-2 ring-inset ring-primary-ink'
+              ),
+              onKeyDown: (e) => {
+                if (
+                  !e.altKey ||
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  !['ArrowUp', 'ArrowDown'].includes(e.key)
+                )
+                  return
+                e.preventDefault()
+                const to = visible[index + (e.key === 'ArrowUp' ? -1 : 1)]
+                if (to) move(id, to)
+              },
+              onPointerDown: (e) => {
+                if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return
+                press.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
+                e.currentTarget.setPointerCapture(e.pointerId)
+              },
+              onPointerMove: (e) => {
+                const p = press.current
+                if (
+                  !p ||
+                  p.pointer !== e.pointerId ||
+                  !e.currentTarget.hasPointerCapture(e.pointerId)
+                )
+                  return
+                if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 5) return
+                p.moved = true
+                const to = itemAt(e)
+                setTarget(to === id ? null : to)
+              },
+              onPointerUp: (e) => {
+                const p = press.current
+                if (!p?.moved || p.pointer !== e.pointerId) return
+                const to = itemAt(e)
+                if (to) move(id, to)
+                setTarget(null)
+              },
+              onLostPointerCapture: () => setTarget(null),
+              onClick: (e) => {
+                if (!e.detail || !press.current?.moved) item.onClick()
+                press.current = null
+              }
+            }}
+          />
+        )
+      })}
+    </>
+  )
+}

@@ -19,9 +19,10 @@ describe('commands — test: commands.ts', () => {
 
   it('새 탭·숫자 탭 명령이 표에 있다 — 새 탭 열기는 팔레트에 안 보인다', () => {
     expect(commandForKey('KeyN', false)?.id).toBe('note-new')
-    expect(commandForKey('Digit1', false)?.id).toBe('tab-1')
-    expect(commandForKey('Digit8', false)?.id).toBe('tab-8')
-    expect(commandForKey('Digit9', false)?.id).toBe('tab-last')
+    expect(commandForKey('Digit1', false)?.id).toBe('rail-1')
+    expect(commandForKey('Digit1', true)?.id).toBe('tab-1')
+    expect(commandForKey('Digit8', true)?.id).toBe('tab-8')
+    expect(commandForKey('Digit9', true)?.id).toBe('tab-last')
     useWorkbench.setState({ view: 'doc', selectedPage: null, paletteOpen: false, editing: null })
     const ids = availableCommands(useWorkbench.getState()).map((c) => c.id)
     expect(ids).not.toContain('note-new')
