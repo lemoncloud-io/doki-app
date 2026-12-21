@@ -14,6 +14,8 @@ export const commands: typeof ko = {
   tabClose: 'Close this tab',
   tabPrev: 'Go to tab on the left',
   tabNext: 'Go to tab on the right',
+  rail: 'Go to sidebar item',
+  reorder: 'Drag or press Alt+↑↓ to reorder',
   tabN: (n: number): string => `Go to tab ${n}`,
   tabLast: 'Go to last tab',
   settings: 'Open Settings'

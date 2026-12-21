@@ -140,10 +140,25 @@ describe('명령 표 경유 — test: commands.ts', () => {
     expect(createVaultNote).not.toHaveBeenCalled()
   })
 
-  it('⌘1–9 는 표에 있고 막히지 않는다 — 번호→탭 매핑은 표 단위에서 잰다', () => {
-    useWorkbench.setState({ view: 'doc' })
+  it('메뉴 단축키는 대화상자 뒤에 가려진 버튼을 누르지 않는다', () => {
+    useWorkbench.setState({ settingsOpen: false })
+    const rail = document.body.appendChild(document.createElement('nav'))
+    const button = rail.appendChild(document.createElement('button'))
+    button.dataset.railSlot = '1'
+    const click = vi.fn()
+    button.addEventListener('click', click)
+    rail.setAttribute('aria-hidden', 'true')
+    expect(press('Digit1').defaultPrevented).toBe(false)
+    expect(click).not.toHaveBeenCalled()
+    rail.removeAttribute('aria-hidden')
     expect(press('Digit1').defaultPrevented).toBe(true)
-    expect(press('Digit9').defaultPrevented).toBe(true)
+    expect(click).toHaveBeenCalledOnce()
+  })
+
+  it('왼쪽 메뉴가 없으면 숫자는 양보하고 Alt를 더하면 탭으로 간다', () => {
+    useWorkbench.setState({ view: 'doc' })
+    expect(press('Digit1').defaultPrevented).toBe(false)
+    expect(press('Digit9', window, true).defaultPrevented).toBe(true)
   })
 })
 describe('Esc — 열어 둔 근거 닫기(그래프 화면이 따로 듣지 않는다)', () => {

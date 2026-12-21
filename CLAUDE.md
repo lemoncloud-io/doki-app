@@ -156,6 +156,8 @@ MCP 서버(`doki-mcp`)와 웹 도구는 채팅 세션과 선택 영역 고치기
   `?demo=en|ko` 는 README 스크린샷용 예시 보관함(`app/demo-vault.ts`)을 연다 — `scripts/capture-readme-shots.mjs` 가 찍어 `docs/media` 에 둔다(성장 재생 WebP 는 ffmpeg·img2webp 필요).
 - 렌더러 어댑터 시험은 `mockIPC`(`@tauri-apps/api/mocks`) 위에서 `*.dom.test.ts` 로 돈다.
 
+왼쪽 레일은 보이는 메뉴 순서대로 Mod+숫자, 문서 탭은 Mod+Alt+숫자다. 레일 순서는 이 기기에 저장한다.
+
 ## 화면 문구
 
 사용자는 CLI·git·frontmatter 를 모른다. 저장 구조 이름(vault, merge, `raw/`, orphan…)을 화면에 내지 않고
