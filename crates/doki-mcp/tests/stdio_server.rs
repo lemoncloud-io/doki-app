@@ -383,8 +383,8 @@ fn bundled_root() -> std::path::PathBuf {
     root
 }
 
-/// 보관함 전체를 그 날짜로 커밋한다(처음이면 저장소를 만든다) — 시험 저장소도 번들 git 으로
-fn commit_all(vault: &Path, date: &str) {
+/// 번들 git 을 그 날짜로 실행한다 — 시험 저장소도 번들 git 으로
+fn git(vault: &Path, args: &[&str], date: &str) {
     let runtime = doki_git::GitRuntime::from_root(bundled_root()).unwrap();
     let base: Vec<(String, String)> = std::env::vars().collect();
     let id = [
@@ -395,17 +395,22 @@ fn commit_all(vault: &Path, date: &str) {
         "-c",
         "commit.gpgsign=false",
     ];
+    let ok = runtime
+        .command(&[&id[..], args].concat(), &base)
+        .unwrap()
+        .current_dir(vault)
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .status()
+        .expect("git")
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+/// 보관함 전체를 그 날짜로 커밋한다(처음이면 저장소를 만든다)
+fn commit_all(vault: &Path, date: &str) {
     for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", date]] {
-        let ok = runtime
-            .command(&[&id[..], args].concat(), &base)
-            .unwrap()
-            .current_dir(vault)
-            .env("GIT_AUTHOR_DATE", date)
-            .env("GIT_COMMITTER_DATE", date)
-            .status()
-            .expect("git")
-            .success();
-        assert!(ok, "git {args:?}");
+        git(vault, args, date);
     }
 }
 
@@ -495,18 +500,8 @@ fn results_carry_the_last_commit_date_then_front_matter_then_file_dates() {
     assert_eq!(updated(&listed, "wiki/npm.md"), "2026-11-26", "{listed}");
 
     // 세 목록 도구 설명이 updated 를 읽는 법을 알린다
-    let tools = mcp.request("tools/list", json!({}));
-    let told = tools["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|t| {
-            t["description"]
-                .as_str()
-                .unwrap()
-                .contains("check the later one")
-        });
-    assert_eq!(told.count(), 3, "{tools}");
+    let tools = mcp.request("tools/list", json!({})).to_string();
+    assert_eq!(tools.matches("check the later one").count(), 3, "{tools}");
 }
 
 #[test]
@@ -535,13 +530,7 @@ fn uncommitted_edits_and_decomposed_names_and_no_bundled_git() {
     let listed: Value =
         serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();
     assert_eq!(updated(&listed, "wiki/edited.md"), today().as_str());
-    let hangul = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|d| d["title"] == "한")
-        .unwrap_or_else(|| panic!("{listed}"));
-    assert_eq!(hangul["updated"], "2026-09-22", "{listed}");
+    assert_eq!(updated(&listed, decomposed), "2026-09-22", "{listed}");
     drop(mcp);
 
     // 번들 git 을 모르면 사용자 PC 의 git 을 띄우지 않는다 — 저장소여도 대체 날짜
@@ -550,13 +539,7 @@ fn uncommitted_edits_and_decomposed_names_and_no_bundled_git() {
         serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();
     assert_eq!(updated(&listed, "wiki/edited.md"), "2020-01-01", "{listed}");
     // 머리말·파일 이름에 날짜가 없으면 파일 시각(받은 날) 대신 비운다
-    let hangul = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|d| d["title"] == "한")
-        .unwrap_or_else(|| panic!("{listed}"));
-    assert!(hangul["updated"].is_null(), "{listed}");
+    assert!(updated(&listed, decomposed).is_null(), "{listed}");
 }
 
 #[test]
@@ -572,14 +555,7 @@ fn an_unreadable_repo_hides_file_times_but_a_repo_without_commits_keeps_them() {
 
     // 커밋이 아직 없는 저장소 — 파일 시각이 실제로 고친 시각이다
     fs::remove_dir_all(vault.join(".git")).unwrap();
-    let runtime = doki_git::GitRuntime::from_root(&root).unwrap();
-    let base: Vec<(String, String)> = std::env::vars().collect();
-    let made = runtime
-        .command(&["init", "-q"], &base)
-        .unwrap()
-        .current_dir(&vault)
-        .status();
-    assert!(made.unwrap().success());
+    git(&vault, &["init", "-q"], "2026-01-01T00:00:00Z");
     let mut mcp = Mcp::start_with(&vault, &[(doki_mcp::GIT_ROOT_ENV, &root)]);
     let listed: Value =
         serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();

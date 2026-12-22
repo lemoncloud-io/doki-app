@@ -240,7 +240,6 @@ impl VaultServer {
             .min(MAX_LIMIT);
         let hits = doki_wiki::search_docs(&self.pages, &self.vault, &args.query, Some(limit))
             .map_err(|e| failed("list the vault", e))?;
-        self.dates.refresh(&self.vault);
         let out: Vec<_> = hits
             .into_iter()
             .map(|h| {
@@ -285,7 +284,6 @@ impl VaultServer {
         self.inside(&rel)?;
         let from = doki_wiki::backlinks(&self.pages, &self.vault, &rel)
             .map_err(|e| failed("list the vault", e))?;
-        self.dates.refresh(&self.vault);
         let out: Vec<_> = from
             .iter()
             .map(|rel| {
@@ -306,7 +304,6 @@ impl VaultServer {
     fn list_documents(&self, Parameters(args): Parameters<ListArgs>) -> Result<String, ErrorData> {
         let docs = doki_wiki::list_docs(&self.pages, &self.vault)
             .map_err(|e| failed("list the vault", e))?;
-        self.dates.refresh(&self.vault);
         let folder = args
             .folder
             .map(|f| f.trim().trim_matches('/').to_string())

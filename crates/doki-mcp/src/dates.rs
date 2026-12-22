@@ -190,6 +190,7 @@ impl GitDates {
     /// 순서: git 커밋 날짜 → 머리말 updated·date·created → 파일 이름 앞 날짜 → 파일 시각(로컬 날짜).
     /// 고치고 아직 커밋하지 않은 추적 파일은 바로 파일 시각(머리말은 고칠 때 같이 고치지 않는 일이 많다)
     pub fn updated(&self, pages: &PageCache, vault: &Path, rel: &str) -> Option<String> {
+        self.refresh(vault);
         let key = nfc(rel);
         let (committed, dirty, trusted) = {
             let snap = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
