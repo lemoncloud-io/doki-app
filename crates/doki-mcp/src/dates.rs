@@ -14,9 +14,10 @@ use doki_wiki::PageCache;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-/// 번들 git 폴더를 알려 주는 환경 변수(앱의 `DOKI_GIT_ROOT` 와 같은 이름).
-/// ponytail: 지금은 이 변수만 본다 — Doki 가 등록 서버·채팅에 위치를 알려 주는 연결은 필요해지면 따로
+/// 번들 git 폴더를 알려 주는 환경 변수 — Doki 채팅·하네스가 싣는다(앱의 `DOKI_GIT_ROOT` 와 같은 이름)
 pub const GIT_ROOT_ENV: &str = "DOKI_GIT_ROOT";
+/// 번들 git 폴더를 적은 파일 — Doki 가 고정 실행 파일 옆에 쓴다(Claude 앱·Codex 에 등록한 서버가 읽는다)
+pub const GIT_ROOT_FILE: &str = "git-root";
 
 /// git 을 다시 보는 간격 — 한 턴에 몰리는 도구 호출이 git 을 한 번만 띄운다.
 /// ponytail: 막 받은 볼트는 색인이 racy 라 `git diff` 가 수백 ms — 간격으로 묶는다. 더 줄일 땐 결과 경로만 diff
@@ -32,6 +33,8 @@ struct Snapshot {
     /// HEAD 와 내용이 다른(고치고 아직 커밋하지 않은) 추적 파일 — 커밋 날짜 대신 파일 시각
     dirty: HashSet<String>,
     checked: Option<Instant>,
+    /// git 기록을 읽었다(맵을 만들었거나 아직 커밋이 없는 저장소) — 아니면 git 저장소의 파일 시각을 믿지 않는다
+    trusted: bool,
 }
 
 pub struct GitDates {
@@ -43,11 +46,17 @@ fn nfc(path: &str) -> String {
     path.nfc().collect()
 }
 
-/// 번들 git — `DOKI_GIT_ROOT` 가 가리키는 폴더
+/// 번들 git — `DOKI_GIT_ROOT`, 없으면 이 실행 파일 옆 `git-root` 파일이 가리키는 폴더
 fn bundled_git() -> Option<Git> {
+    let from_file = || {
+        let exe = std::env::current_exe().ok()?;
+        let text = std::fs::read_to_string(exe.parent()?.join(GIT_ROOT_FILE)).ok()?;
+        Some(PathBuf::from(text.trim()))
+    };
     let root = std::env::var_os(GIT_ROOT_ENV)
         .filter(|r| !r.is_empty())
-        .map(PathBuf::from)?;
+        .map(PathBuf::from)
+        .or_else(from_file)?;
     let runtime = GitRuntime::from_root(root).ok()?;
     Git::new(runtime, std::env::vars().collect()).ok()
 }
@@ -109,8 +118,8 @@ fn build(git: &Git, vault: &Path) -> Option<HashMap<String, String>> {
     Some(parse_log(&log, &tree))
 }
 
-/// HEAD 와 다른 추적 파일(스테이지 포함) — 색인 잠금을 잡지 않는다
-fn dirty(git: &Git, vault: &Path) -> HashSet<String> {
+/// HEAD 와 다른 추적 파일(스테이지 포함) — 색인 잠금을 잡지 않는다. 실패하면 None
+fn dirty(git: &Git, vault: &Path) -> Option<HashSet<String>> {
     git.run(
         vault,
         &[
@@ -122,8 +131,8 @@ fn dirty(git: &Git, vault: &Path) -> HashSet<String> {
             "HEAD",
         ],
     )
+    .ok()
     .map(|out| out.split('\0').filter(|p| !p.is_empty()).map(nfc).collect())
-    .unwrap_or_default()
 }
 
 impl GitDates {
@@ -150,30 +159,42 @@ impl GitDates {
         if snap.checked.is_some_and(|at| at.elapsed() < FRESH) {
             return;
         }
+        snap.checked = Some(Instant::now());
         let Some(head) = git
             .run(vault, &["rev-parse", "HEAD"])
             .ok()
             .map(|h| h.trim().to_string())
         else {
-            *snap = Snapshot::default();
+            // HEAD 가 없다 — 커밋 전 저장소면 파일 시각이 맞고, 저장소를 못 읽으면(소유자 검사·손상) 믿지 않는다
+            let empty_repo = git.run(vault, &["rev-parse", "--git-dir"]).is_ok();
+            *snap = Snapshot {
+                checked: snap.checked,
+                trusted: empty_repo,
+                ..Snapshot::default()
+            };
             return;
         };
         if snap.head.as_deref() != Some(head.as_str()) {
             let built = build(git, vault);
+            snap.trusted = built.is_some();
             snap.head = built.is_some().then_some(head);
             snap.dates = built.unwrap_or_default();
         }
-        snap.dirty = dirty(git, vault);
-        snap.checked = Some(Instant::now());
+        match dirty(git, vault) {
+            Some(files) => snap.dirty = files,
+            // 지난 목록을 두고 다음 확인에 다시 본다
+            None => eprintln!("doki-mcp: git diff failed; keeping the last list of edited files"),
+        }
     }
 
     /// 순서: git 커밋 날짜 → 머리말 updated·date·created → 파일 이름 앞 날짜 → 파일 시각(로컬 날짜).
     /// 고치고 아직 커밋하지 않은 추적 파일은 바로 파일 시각(머리말은 고칠 때 같이 고치지 않는 일이 많다)
     pub fn updated(&self, pages: &PageCache, vault: &Path, rel: &str) -> Option<String> {
         let key = nfc(rel);
-        let (committed, dirty) = {
+        let (committed, dirty, trusted) = {
             let snap = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            (snap.dates.get(&key).cloned(), snap.dirty.contains(&key))
+            let committed = snap.dates.get(&key).cloned();
+            (committed, snap.dirty.contains(&key), snap.trusted)
         };
         if dirty {
             return file_date(&vault.join(rel));
@@ -189,8 +210,8 @@ impl GitDates {
                 as_date(name)
             })
             .or_else(|| {
-                // git 저장소인데 git 을 못 쓰면 파일 시각은 받은(clone·pull) 날이라 틀린 「최신」이 된다 — 비워 둔다
-                let blind = self.git.is_none() && vault.join(".git").exists();
+                // git 저장소인데 git 기록을 못 읽었으면 파일 시각은 받은(clone·pull) 날이라 틀린 「최신」이 된다 — 비워 둔다
+                let blind = !trusted && vault.join(".git").exists();
                 (!blind).then(|| file_date(&vault.join(rel))).flatten()
             })
     }

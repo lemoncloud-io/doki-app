@@ -558,3 +558,30 @@ fn uncommitted_edits_and_decomposed_names_and_no_bundled_git() {
         .unwrap_or_else(|| panic!("{listed}"));
     assert!(hangul["updated"].is_null(), "{listed}");
 }
+
+#[test]
+fn an_unreadable_repo_hides_file_times_but_a_repo_without_commits_keeps_them() {
+    // 망가진 .git(설정 파일만) — 번들 git 이 있어도 기록을 못 읽으니 받은 날을 최신으로 내지 않는다
+    let (_tmp, vault) = vault();
+    let root = bundled_root();
+    let mut mcp = Mcp::start_with(&vault, &[(doki_mcp::GIT_ROOT_ENV, &root)]);
+    let listed: Value =
+        serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();
+    assert!(updated(&listed, "wiki/watering.md").is_null(), "{listed}");
+    drop(mcp);
+
+    // 커밋이 아직 없는 저장소 — 파일 시각이 실제로 고친 시각이다
+    fs::remove_dir_all(vault.join(".git")).unwrap();
+    let runtime = doki_git::GitRuntime::from_root(&root).unwrap();
+    let base: Vec<(String, String)> = std::env::vars().collect();
+    let made = runtime
+        .command(&["init", "-q"], &base)
+        .unwrap()
+        .current_dir(&vault)
+        .status();
+    assert!(made.unwrap().success());
+    let mut mcp = Mcp::start_with(&vault, &[(doki_mcp::GIT_ROOT_ENV, &root)]);
+    let listed: Value =
+        serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();
+    assert_eq!(updated(&listed, "wiki/watering.md"), today().as_str());
+}

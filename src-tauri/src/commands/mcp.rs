@@ -121,7 +121,8 @@ pub async fn mcp_connect(
     let Some(bundled) = state.mcp_server().map(Path::to_path_buf) else {
         return failed(McpFailure::NoServer);
     };
-    let launcher = match install_launcher(&bundled, state.data_dir()) {
+    let git_root = state.git().map(|g| g.runtime().root().to_path_buf());
+    let launcher = match install_launcher(&bundled, state.data_dir(), git_root.as_deref()) {
         Ok(path) => path,
         Err(err) => return failed(err.into()),
     };

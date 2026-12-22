@@ -8,5 +8,5 @@ mod dates;
 pub mod register;
 mod server;
 
-pub use dates::GIT_ROOT_ENV;
+pub use dates::{GIT_ROOT_ENV, GIT_ROOT_FILE};
 pub use server::{MAX_READ_BYTES, VaultServer};
