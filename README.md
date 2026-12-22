@@ -126,7 +126,7 @@ Growth replay redraws the graph from the first page to today along the links you
 
 **And more**
 
-- Use your vault from other AI apps. Connect a read-only MCP server (search, read, backlinks, list) to Claude Code, the Claude app or Codex, for each vault.
+- Use your vault from other AI apps. Connect a read-only MCP server (search, read, backlinks, list) to Claude Code, the Claude app or Codex, for each vault. Results show when each document last changed, so the AI can prefer the newer one.
 - Light and dark themes, in-app updates, and diagnostic logs that stay on your computer until you export them.
 - Development builds can also use pi and OpenCode, including local ollama models.
 

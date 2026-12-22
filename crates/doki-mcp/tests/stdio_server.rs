@@ -125,6 +125,15 @@ impl Drop for Mcp {
     }
 }
 
+/// 목록 도구 답의 경로들
+fn paths(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["path"].as_str().unwrap())
+        .collect()
+}
+
 fn vault() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
@@ -172,8 +181,8 @@ fn backlinks_include_front_matter_and_relative_markdown_links() {
         let back: Value =
             serde_json::from_str(&mcp.text("backlinks", json!({ "path": target }))).unwrap();
         assert_eq!(
-            back,
-            json!(["projects/dou/features/cloud-keys/README.md"]),
+            paths(&back),
+            ["projects/dou/features/cloud-keys/README.md"],
             "{target}"
         );
     }
@@ -213,19 +222,15 @@ fn search_read_backlinks_and_list_answer_from_the_vault() {
     let back: Value =
         serde_json::from_str(&mcp.text("backlinks", json!({ "path": "wiki/watering.md" })))
             .unwrap();
-    assert_eq!(back, json!(["wiki/garden.md"]));
+    assert_eq!(paths(&back), ["wiki/garden.md"]);
+    assert_eq!(back[0]["title"], "정원 가꾸기", "{back}");
     let none: Value =
         serde_json::from_str(&mcp.text("backlinks", json!({ "path": "wiki/alone.md" }))).unwrap();
     assert_eq!(none, json!([]));
 
     let listed: Value =
         serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();
-    let paths: Vec<&str> = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["path"].as_str().unwrap())
-        .collect();
+    let paths = paths(&listed);
     assert!(
         paths.contains(&"wiki/garden.md") && paths.contains(&"wiki/watering.md"),
         "{listed}"
@@ -364,4 +369,166 @@ fn launch_is_offered_only_for_declared_tools_and_needs_doki() {
             "the request stays open after the early answer: {after:?}"
         );
     }
+}
+
+fn git(vault: &Path, args: &[&str], date: &str) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(vault)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .status()
+        .expect("git")
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+/// 항목 하나의 `updated` — 세 도구 모두 같은 키
+fn updated<'a>(list: &'a Value, rel: &str) -> &'a Value {
+    &list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["path"] == rel)
+        .unwrap_or_else(|| panic!("{rel} not in {list}"))["updated"]
+}
+
+fn today_like(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|d| d.len() == 10 && d.starts_with("20"))
+}
+
+#[test]
+fn results_carry_the_last_commit_date_then_front_matter_then_file_dates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = fs::canonicalize(tmp.path()).unwrap().join("vault");
+    fs::create_dir_all(vault.join("wiki")).unwrap();
+    fs::create_dir_all(vault.join("projects/log")).unwrap();
+    // 커밋된 문서는 머리말 날짜가 있어도 커밋 날짜가 이긴다
+    fs::write(
+        vault.join("wiki/npm.md"),
+        "---\nupdated: 2020-01-01\n---\n# npm 판\n\n판은 1.4.1\n",
+    )
+    .unwrap();
+    fs::write(vault.join("wiki/hub.md"), "# 허브\n\n[[npm]] 참고\n").unwrap();
+    git(&vault, &["init", "-q"], "2026-09-22T10:00:00+09:00");
+    git(&vault, &["add", "."], "2026-09-22T10:00:00+09:00");
+    git(
+        &vault,
+        &["commit", "-qm", "first"],
+        "2026-09-22T10:00:00+09:00",
+    );
+    fs::write(
+        vault.join("wiki/npm.md"),
+        "---\nupdated: 2020-01-01\n---\n# npm 판\n\n판은 1.5.0\n",
+    )
+    .unwrap();
+    git(
+        &vault,
+        &["commit", "-qam", "bump"],
+        "2026-11-26T10:00:00+09:00",
+    );
+    // 커밋되지 않은 문서 — 머리말 → 파일 이름 → 파일 시각
+    fs::write(
+        vault.join("projects/log/note.md"),
+        "---\ndate: 2026-10-05\ncreated: 2026-01-01\n---\n# 메모\n\nnpm 기록\n",
+    )
+    .unwrap();
+    fs::write(
+        vault.join("projects/log/2026-08-15 회의.md"),
+        "# 회의\n\nnpm 회의\n",
+    )
+    .unwrap();
+    fs::write(vault.join("projects/log/plain.md"), "# 그냥\n\nnpm 없음\n").unwrap();
+
+    let mut mcp = Mcp::start(&vault);
+    let hits: Value = serde_json::from_str(&mcp.text("search", json!({ "query": "npm" }))).unwrap();
+    assert_eq!(updated(&hits, "wiki/npm.md"), "2026-11-26", "{hits}");
+    assert_eq!(
+        updated(&hits, "projects/log/note.md"),
+        "2026-10-05",
+        "{hits}"
+    );
+    assert_eq!(
+        updated(&hits, "projects/log/2026-08-15 회의.md"),
+        "2026-08-15",
+        "{hits}"
+    );
+    assert!(
+        today_like(updated(&hits, "projects/log/plain.md")),
+        "{hits}"
+    );
+    assert!(hits[0]["snippet"].is_string(), "{hits}");
+
+    let back: Value =
+        serde_json::from_str(&mcp.text("backlinks", json!({ "path": "wiki/npm.md" }))).unwrap();
+    assert_eq!(updated(&back, "wiki/hub.md"), "2026-09-22", "{back}");
+    assert_eq!(back[0]["title"], "허브", "{back}");
+
+    let listed: Value = serde_json::from_str(&mcp.text("list_documents", json!({}))).unwrap();
+    assert_eq!(updated(&listed, "wiki/npm.md"), "2026-11-26", "{listed}");
+    assert_eq!(
+        updated(&listed, "projects/log/note.md"),
+        "2026-10-05",
+        "{listed}"
+    );
+
+    // 새 커밋이 생기면 맵을 다시 만든다
+    git(&vault, &["add", "."], "2026-12-01T10:00:00+09:00");
+    git(
+        &vault,
+        &["commit", "-qm", "notes"],
+        "2026-12-01T10:00:00+09:00",
+    );
+    let listed: Value = serde_json::from_str(&mcp.text("list_documents", json!({}))).unwrap();
+    assert_eq!(
+        updated(&listed, "projects/log/note.md"),
+        "2026-12-01",
+        "{listed}"
+    );
+    assert_eq!(
+        updated(&listed, "projects/log/plain.md"),
+        "2026-12-01",
+        "{listed}"
+    );
+    assert_eq!(updated(&listed, "wiki/npm.md"), "2026-11-26", "{listed}");
+
+    // 설명이 updated 를 읽는 법을 알린다
+    let tools = mcp.request("tools/list", json!({}));
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        if ["search", "backlinks", "list_documents"].contains(&tool["name"].as_str().unwrap()) {
+            assert!(
+                tool["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("check the later one"),
+                "{tool}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_vault_without_git_uses_front_matter_and_file_dates() {
+    let (_tmp, vault) = vault();
+    fs::write(
+        vault.join("wiki/dated.md"),
+        "---\nupdated: 2026-11-26T09:00:00+09:00\n---\n# 날짜\n\n본문\n",
+    )
+    .unwrap();
+    let mut mcp = Mcp::start(&vault);
+    let listed: Value =
+        serde_json::from_str(&mcp.text("list_documents", json!({ "folder": "wiki" }))).unwrap();
+    assert_eq!(updated(&listed, "wiki/dated.md"), "2026-11-26", "{listed}");
+    assert!(today_like(updated(&listed, "wiki/watering.md")), "{listed}");
 }

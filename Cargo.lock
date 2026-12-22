@@ -1201,6 +1201,7 @@ dependencies = [
  "doki-vault",
  "doki-wiki",
  "dunce",
+ "jiff 0.2.46",
  "rmcp",
  "schemars 1.2.3",
  "serde",

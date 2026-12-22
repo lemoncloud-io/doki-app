@@ -15,6 +15,7 @@ doki-launch = { path = "../doki-launch", default-features = false }
 doki-vault = { path = "../doki-vault" }
 doki-wiki = { path = "../doki-wiki" }
 dunce = "1"
+jiff = "0.2"
 rmcp = { version = "3.12", default-features = false, features = ["macros", "server", "transport-io"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

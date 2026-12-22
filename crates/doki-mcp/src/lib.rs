@@ -4,6 +4,7 @@
 //! 등록(Claude Code CLI·Claude 데스크톱 설정)은 `register`.
 //! ui-hangul-ignore: 개발자 주석
 
+mod dates;
 pub mod register;
 mod server;
 
