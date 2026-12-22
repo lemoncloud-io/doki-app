@@ -1,15 +1,26 @@
 //! 결과 항목의 `updated`(YYYY-MM-DD) — 커밋된 문서는 마지막으로 바꾼 커밋 날짜, 아니면 머리말·파일 이름·파일 시각(로컬 날짜).
 //! git 날짜는 `git log` 한 번으로 「경로 → 날짜」 맵을 만들고 HEAD 가 바뀔 때만 다시 만든다(파일마다 git 을 띄우지 않는다).
-//! git 은 PATH 의 것 — Doki 채팅은 엔진 환경 PATH 앞에 번들 git 을 둔다. 없으면 맵이 비고 대체 날짜를 쓴다.
+//! git 은 앱에 실린 번들 git 만 쓴다(`doki-git`) — 사용자 PC 의 git 을 띄우지 않는다. 못 찾으면 대체 날짜만 쓴다.
+//! 경로는 NFC 로 맞춘다 — macOS 에서 파일 이름이 NFD 여도 git 이 NFC 로 적은 경로와 만나게.
 //! ui-hangul-ignore: 개발자 주석
 
-use std::collections::HashMap;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use doki_git::{Git, GitRuntime};
 use doki_wiki::PageCache;
 use serde_json::{Map, Value};
+use unicode_normalization::UnicodeNormalization;
+
+/// 번들 git 폴더를 알려 주는 환경 변수(앱의 `DOKI_GIT_ROOT` 와 같은 이름).
+/// ponytail: 지금은 이 변수만 본다 — Doki 가 등록 서버·채팅에 위치를 알려 주는 연결은 필요해지면 따로
+pub const GIT_ROOT_ENV: &str = "DOKI_GIT_ROOT";
+
+/// git 을 다시 보는 간격 — 한 턴에 몰리는 도구 호출이 git 을 한 번만 띄운다.
+/// ponytail: 막 받은 볼트는 색인이 racy 라 `git diff` 가 수백 ms — 간격으로 묶는다. 더 줄일 땐 결과 경로만 diff
+const FRESH: Duration = Duration::from_secs(2);
 
 /// 커밋 머리 표시 — 경로에 들어갈 리 없는 제어 문자
 const HEAD_MARK: char = '\u{1}';
@@ -18,46 +29,47 @@ const HEAD_MARK: char = '\u{1}';
 struct Snapshot {
     head: Option<String>,
     dates: HashMap<String, String>,
+    /// HEAD 와 내용이 다른(고치고 아직 커밋하지 않은) 추적 파일 — 커밋 날짜 대신 파일 시각
+    dirty: HashSet<String>,
+    checked: Option<Instant>,
 }
 
-#[derive(Default)]
 pub struct GitDates {
+    git: Option<Git>,
     inner: Mutex<Snapshot>,
 }
 
-fn git(vault: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(vault)
-        .args(["--no-pager", "-c", "core.quotepath=off"])
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    out.status.success().then_some(out.stdout)
+fn nfc(path: &str) -> String {
+    path.nfc().collect()
+}
+
+/// 번들 git — `DOKI_GIT_ROOT` 가 가리키는 폴더
+fn bundled_git() -> Option<Git> {
+    let root = std::env::var_os(GIT_ROOT_ENV)
+        .filter(|r| !r.is_empty())
+        .map(PathBuf::from)?;
+    let runtime = GitRuntime::from_root(root).ok()?;
+    Git::new(runtime, std::env::vars().collect()).ok()
 }
 
 /// `git ls-tree -r -z HEAD .` → 경로별 지금 블롭(경로는 보관함 기준)
-fn parse_tree(out: &[u8]) -> HashMap<String, String> {
-    String::from_utf8_lossy(out)
-        .split('\0')
+fn parse_tree(out: &str) -> HashMap<String, String> {
+    out.split('\0')
         .filter_map(|entry| {
             let (meta, path) = entry.split_once('\t')?;
             let blob = meta.split(' ').nth(2)?;
-            Some((path.to_string(), blob.to_string()))
+            Some((nfc(path), blob.to_string()))
         })
         .collect()
 }
 
 /// `git log --raw -z` 출력 → 경로별 「지금 블롭을 만든 가장 최근 커밋」의 날짜.
 /// 블롭을 맞춰 보는 까닭: 곁가지에서 고쳤다가 병합 때 버린 변경은 `git log -1 -- <경로>` 처럼 세지 않는다
-fn parse_log(out: &[u8], tree: &HashMap<String, String>) -> HashMap<String, String> {
-    let text = String::from_utf8_lossy(out);
+fn parse_log(out: &str, tree: &HashMap<String, String>) -> HashMap<String, String> {
     let mut dates = HashMap::new();
     let mut date = "";
     let mut blob: Option<&str> = None;
-    for token in text.split('\0') {
+    for token in out.split('\0') {
         let token = token.trim_start_matches('\n');
         if let Some(d) = token.strip_prefix(HEAD_MARK) {
             date = d;
@@ -66,59 +78,107 @@ fn parse_log(out: &[u8], tree: &HashMap<String, String>) -> HashMap<String, Stri
             blob = token.split(' ').rev().nth(1);
         } else if let Some(made) = blob.take()
             && !date.is_empty()
-            && tree.get(token).is_some_and(|now| now == made)
         {
-            dates
-                .entry(token.to_string())
-                .or_insert_with(|| date.to_string());
+            let path = nfc(token);
+            if tree.get(&path).is_some_and(|now| now == made) {
+                dates.entry(path).or_insert_with(|| date.to_string());
+            }
         }
     }
     dates
 }
 
-fn build(vault: &Path) -> HashMap<String, String> {
-    let Some(tree) = git(vault, &["ls-tree", "-r", "-z", "HEAD", "."]) else {
-        return HashMap::new();
-    };
-    let tree = parse_tree(&tree);
-    git(
+/// 만들지 못하면 None — 빈 맵을 이 HEAD 의 답으로 남기지 않는다(다음 호출이 다시 만든다)
+fn build(git: &Git, vault: &Path) -> Option<HashMap<String, String>> {
+    let tree = parse_tree(&git.run(vault, &["ls-tree", "-r", "-z", "HEAD", "."]).ok()?);
+    let log = git
+        .run(
+            vault,
+            &[
+                "log",
+                "--format=%x01%cs",
+                "--raw",
+                "--no-abbrev",
+                "--no-renames",
+                "--diff-merges=dense-combined",
+                "-z",
+                "--relative",
+            ],
+        )
+        .ok()?;
+    Some(parse_log(&log, &tree))
+}
+
+/// HEAD 와 다른 추적 파일(스테이지 포함) — 색인 잠금을 잡지 않는다
+fn dirty(git: &Git, vault: &Path) -> HashSet<String> {
+    git.run(
         vault,
         &[
-            "log",
-            "--format=%x01%cs",
-            "--raw",
-            "--no-abbrev",
-            "--no-renames",
-            "--diff-merges=dense-combined",
+            "--no-optional-locks",
+            "diff",
+            "--name-only",
             "-z",
             "--relative",
+            "HEAD",
         ],
     )
-    .map(|out| parse_log(&out, &tree))
+    .map(|out| out.split('\0').filter(|p| !p.is_empty()).map(nfc).collect())
     .unwrap_or_default()
 }
 
 impl GitDates {
-    /// HEAD 가 지난번과 다를 때만 맵을 다시 만든다 — 페이지 캐시가 (시각, 크기)로 다시 읽을지 정하듯
+    pub fn new() -> Self {
+        let git = bundled_git();
+        if git.is_none() {
+            // 조용히 꺼지지 않게 — MCP 는 stdout 만 쓰니 답에는 섞이지 않는다
+            eprintln!(
+                "doki-mcp: bundled git not found ({GIT_ROOT_ENV}); dates come from front matter and file times"
+            );
+        }
+        Self {
+            git,
+            inner: Mutex::default(),
+        }
+    }
+
+    /// `FRESH` 마다 HEAD·고친 파일을 본다. 맵은 HEAD 가 지난번과 다를 때만 다시 만든다 — 페이지 캐시가 (시각, 크기)로 다시 읽을지 정하듯
     pub fn refresh(&self, vault: &Path) {
+        let Some(git) = self.git.as_ref() else {
+            return;
+        };
         let mut snap = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let head = git(vault, &["rev-parse", "HEAD"])
-            .map(|h| String::from_utf8_lossy(&h).trim().to_string());
-        if head.is_some() && head == snap.head {
+        if snap.checked.is_some_and(|at| at.elapsed() < FRESH) {
             return;
         }
-        let dates = head.as_ref().map(|_| build(vault)).unwrap_or_default();
-        *snap = Snapshot { head, dates };
+        let Some(head) = git
+            .run(vault, &["rev-parse", "HEAD"])
+            .ok()
+            .map(|h| h.trim().to_string())
+        else {
+            *snap = Snapshot::default();
+            return;
+        };
+        if snap.head.as_deref() != Some(head.as_str()) {
+            let built = build(git, vault);
+            snap.head = built.is_some().then_some(head);
+            snap.dates = built.unwrap_or_default();
+        }
+        snap.dirty = dirty(git, vault);
+        snap.checked = Some(Instant::now());
     }
 
-    fn get(&self, rel: &str) -> Option<String> {
-        let snap = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        snap.dates.get(rel).cloned()
-    }
-
-    /// 순서: git 커밋 날짜 → 머리말 updated·date·created → 파일 이름 앞 날짜 → 파일 시각(로컬 날짜)
+    /// 순서: git 커밋 날짜 → 머리말 updated·date·created → 파일 이름 앞 날짜 → 파일 시각(로컬 날짜).
+    /// 고치고 아직 커밋하지 않은 추적 파일은 바로 파일 시각(머리말은 고칠 때 같이 고치지 않는 일이 많다)
     pub fn updated(&self, pages: &PageCache, vault: &Path, rel: &str) -> Option<String> {
-        self.get(rel)
+        let key = nfc(rel);
+        let (committed, dirty) = {
+            let snap = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            (snap.dates.get(&key).cloned(), snap.dirty.contains(&key))
+        };
+        if dirty {
+            return file_date(&vault.join(rel));
+        }
+        committed
             .or_else(|| {
                 doki_wiki::read_page(pages, vault, rel)
                     .ok()
@@ -128,7 +188,11 @@ impl GitDates {
                 let name = rel.rsplit('/').next().unwrap_or(rel);
                 as_date(name)
             })
-            .or_else(|| file_date(&vault.join(rel)))
+            .or_else(|| {
+                // git 저장소인데 git 을 못 쓰면 파일 시각은 받은(clone·pull) 날이라 틀린 「최신」이 된다 — 비워 둔다
+                let blind = self.git.is_none() && vault.join(".git").exists();
+                (!blind).then(|| file_date(&vault.join(rel))).flatten()
+            })
     }
 }
 
@@ -166,8 +230,8 @@ mod tests {
 
     #[test]
     fn newest_commit_that_made_the_current_blob_wins() {
-        let tree = parse_tree(b"100644 blob bbb\twiki/a.md\x00100644 blob ccc\tnotes/b c.md\0");
-        let out = b"\x012026-12-01\0\n:100644 100644 bbb xxx M\0wiki/a.md\0\
+        let tree = parse_tree("100644 blob bbb\twiki/a.md\x00100644 blob ccc\tnotes/b c.md\0");
+        let out = "\x012026-12-01\0\n:100644 100644 bbb xxx M\0wiki/a.md\0\
 \x012026-11-26\0\n::100644 100644 100644 aaa aab bbb MM\0wiki/a.md\0\
 \x012026-09-22\0\n:000000 100644 000 aaa A\0wiki/a.md\0:000000 100644 000 ccc A\0notes/b c.md\0";
         let dates = parse_log(out, &tree);

@@ -1197,6 +1197,7 @@ dependencies = [
 name = "doki-mcp"
 version = "0.1.0"
 dependencies = [
+ "doki-git",
  "doki-launch",
  "doki-vault",
  "doki-wiki",
@@ -1208,6 +1209,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]

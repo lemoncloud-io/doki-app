@@ -180,7 +180,7 @@ impl VaultServer {
         } else if let Some(route) = tool_router.map.get_mut("launch") {
             route.attr.description = Some(launch_description(&runnable).into());
         }
-        let dates = Arc::new(GitDates::default());
+        let dates = Arc::new(GitDates::new());
         // 맵은 뒤에서 만든다 — initialize 답을 늦추지 않고, 먼저 온 도구 호출은 다 만들 때까지 기다린다
         let (building, root) = (dates.clone(), vault.to_path_buf());
         std::thread::spawn(move || building.refresh(&root));
