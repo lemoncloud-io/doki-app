@@ -897,7 +897,8 @@ impl AppState {
         let Some(bundled) = self.mcp_server() else {
             return;
         };
-        match doki_mcp::register::refresh_launcher(bundled, self.data_dir()) {
+        let git_root = self.git().map(|g| g.runtime().root());
+        match doki_mcp::register::refresh_launcher(bundled, self.data_dir(), git_root) {
             Ok(true) => crate::doki_warn!("updated the vault MCP server for Claude"),
             Ok(false) => {}
             Err(err) => crate::doki_warn!("could not update the vault MCP server: {err:?}"),

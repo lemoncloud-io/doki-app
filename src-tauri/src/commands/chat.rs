@@ -88,7 +88,15 @@ async fn ready_cli(state: &AppState) -> Result<EngineCli, ChatFailure> {
 fn with_launch_server(state: &AppState, mut mcp: Vec<McpServer>) -> Vec<McpServer> {
     let server = state
         .vault_dir()
-        .and_then(|vault| state.launcher().chat_server(&vault, state.mcp_server()));
+        .and_then(|vault| state.launcher().chat_server(&vault, state.mcp_server()))
+        .map(|mut server| {
+            // 문서 날짜를 읽는 번들 git
+            if let Some(git) = state.git() {
+                let root = git.runtime().root().to_string_lossy().into_owned();
+                server.env.insert(doki_mcp::GIT_ROOT_ENV.to_string(), root);
+            }
+            server
+        });
     if let Some(server) = server
         && !mcp.iter().any(|s| s.name == server.name)
     {

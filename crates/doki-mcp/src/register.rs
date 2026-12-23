@@ -74,10 +74,21 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// 번들 실행 파일을 고정 자리로 복사한다 — 내용이 같으면 그대로 둔다. 이미 있는 것을 바꾸지 못하면(Windows 에서
-/// Claude 가 띄운 서버가 쥐고 있을 때) 옛 판을 그대로 쓰고 다음 실행 때 다시 해 본다
-pub fn install_launcher(bundled: &Path, data_dir: &Path) -> Result<PathBuf, RegisterError> {
+/// Claude 가 띄운 서버가 쥐고 있을 때) 옛 판을 그대로 쓰고 다음 실행 때 다시 해 본다.
+/// 옆 `git-root` 에 번들 git 폴더를 적는다(서버가 문서 날짜를 읽는 git) — 없으면 지워 옮기기 전 자리를 가리키지 않게
+pub fn install_launcher(
+    bundled: &Path,
+    data_dir: &Path,
+    git_root: Option<&Path>,
+) -> Result<PathBuf, RegisterError> {
     let bytes = fs::read(bundled).map_err(|_| RegisterError::NoServer)?;
     let dest = launcher_path(data_dir);
+    let pointer = dest.with_file_name(crate::GIT_ROOT_FILE);
+    // 적지 못해도 등록은 막지 않는다 — 날짜만 대체 값이 된다
+    let _ = match git_root {
+        Some(root) => write_atomic(&pointer, root.to_string_lossy().as_bytes()),
+        None => fs::remove_file(&pointer),
+    };
     if fs::read(&dest).is_ok_and(|old| old == bytes) {
         return Ok(dest);
     }
@@ -101,13 +112,17 @@ pub fn install_launcher(bundled: &Path, data_dir: &Path) -> Result<PathBuf, Regi
 }
 
 /// 앱이 켜질 때 — 한 번이라도 등록했으면(고정 자리에 파일이 있으면) 새 판으로 다시 복사한다. 등록한 적 없으면 아무것도 안 한다
-pub fn refresh_launcher(bundled: &Path, data_dir: &Path) -> Result<bool, RegisterError> {
+pub fn refresh_launcher(
+    bundled: &Path,
+    data_dir: &Path,
+    git_root: Option<&Path>,
+) -> Result<bool, RegisterError> {
     let dest = launcher_path(data_dir);
     if !dest.exists() {
         return Ok(false);
     }
     let before = fs::read(&dest).ok();
-    install_launcher(bundled, data_dir)?;
+    install_launcher(bundled, data_dir, git_root)?;
     Ok(before != fs::read(&dest).ok())
 }
 
@@ -609,20 +624,25 @@ mod tests {
         let bundled = tmp.path().join("bundled");
         let data = tmp.path().join("data");
         fs::write(&bundled, b"v1").unwrap();
-        assert_eq!(refresh_launcher(&bundled, &data), Ok(false));
+        let git = tmp.path().join("app/git");
+        assert_eq!(refresh_launcher(&bundled, &data, Some(&git)), Ok(false));
         assert!(
             !launcher_path(&data).exists(),
             "never registered — nothing copied"
         );
-        let dest = install_launcher(&bundled, &data).unwrap();
+        let dest = install_launcher(&bundled, &data, Some(&git)).unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"v1");
+        let pointer = dest.with_file_name(crate::GIT_ROOT_FILE);
+        assert_eq!(fs::read_to_string(&pointer).unwrap(), git.to_string_lossy());
         // 앱 업데이트 — 번들이 바뀌면 다음 실행 때 같은 자리를 새 판으로
         fs::write(&bundled, b"v2").unwrap();
-        assert_eq!(refresh_launcher(&bundled, &data), Ok(true));
+        assert_eq!(refresh_launcher(&bundled, &data, Some(&git)), Ok(true));
         assert_eq!(fs::read(&dest).unwrap(), b"v2");
-        assert_eq!(refresh_launcher(&bundled, &data), Ok(false));
+        // 번들 git 을 못 찾은 판은 옛 자리를 지운다
+        assert_eq!(refresh_launcher(&bundled, &data, None), Ok(false));
+        assert!(!pointer.exists());
         assert_eq!(
-            install_launcher(&tmp.path().join("gone"), &data),
+            install_launcher(&tmp.path().join("gone"), &data, None),
             Err(RegisterError::NoServer)
         );
     }

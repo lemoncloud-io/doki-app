@@ -14,6 +14,8 @@ use serde_json::json;
 
 use doki_launch::socket::{Reply, Request, SOCKET_ENV, request, socket_path};
 
+use crate::dates::GitDates;
+
 /// 문서 하나를 읽는 상한 — 큰 파일로 대화 창을 채우지 않는다
 pub const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 const DEFAULT_LIMIT: usize = 20;
@@ -69,6 +71,8 @@ const MAX_LABEL: usize = 80;
 pub struct VaultServer {
     vault: PathBuf,
     pages: Arc<PageCache>,
+    /// 결과 항목의 `updated` — git 「경로 → 날짜」 맵
+    dates: Arc<GitDates>,
     /// Doki 가 듣는 이 보관함의 요청 통로 — launch 도구가 쓴다
     socket: Option<PathBuf>,
     tool_router: ToolRouter<Self>,
@@ -176,9 +180,14 @@ impl VaultServer {
         } else if let Some(route) = tool_router.map.get_mut("launch") {
             route.attr.description = Some(launch_description(&runnable).into());
         }
+        let dates = Arc::new(GitDates::new());
+        // 맵은 뒤에서 만든다 — initialize 답을 늦추지 않고, 먼저 온 도구 호출은 다 만들 때까지 기다린다
+        let (building, root) = (dates.clone(), vault.to_path_buf());
+        std::thread::spawn(move || building.refresh(&root));
         Self {
             vault: vault.to_path_buf(),
             pages: Arc::new(PageCache::default()),
+            dates,
             socket: launch_socket(vault),
             tool_router,
         }
@@ -194,6 +203,22 @@ impl VaultServer {
         }
         Ok(full)
     }
+
+    /// 세 목록 도구의 한 항목 — 모양이 같다
+    fn entry(&self, rel: &str, title: &str) -> serde_json::Value {
+        json!({
+            "path": rel,
+            "title": title,
+            "updated": self.dates.updated(&self.pages, &self.vault, rel),
+        })
+    }
+}
+
+/// 목록 도구 설명 끝에 붙는 한 문장
+macro_rules! updated_note {
+    () => {
+        " `updated` is the date the document last changed (YYYY-MM-DD); when two documents disagree, check the later one."
+    };
 }
 
 #[tool_router]
@@ -201,7 +226,7 @@ impl VaultServer {
     #[tool(
         name = "search",
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "Search the user's Doki vault (personal wiki and notes) by keywords. Returns matching documents with a path, title and snippet, best first."
+        description = concat!("Search the user's Doki vault (personal wiki and notes) by keywords. Returns matching documents with a path, title, updated and snippet, best first.", updated_note!())
     )]
     fn search(&self, Parameters(args): Parameters<SearchArgs>) -> Result<String, ErrorData> {
         if args.query.trim().is_empty() {
@@ -217,7 +242,11 @@ impl VaultServer {
             .map_err(|e| failed("list the vault", e))?;
         let out: Vec<_> = hits
             .into_iter()
-            .map(|h| json!({ "path": h.rel, "title": h.title, "snippet": h.snippet }))
+            .map(|h| {
+                let mut item = self.entry(&h.rel, &h.title);
+                item["snippet"] = h.snippet.into();
+                item
+            })
             .collect();
         Ok(serde_json::Value::Array(out).to_string())
     }
@@ -248,20 +277,29 @@ impl VaultServer {
     #[tool(
         name = "backlinks",
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "List the documents of the user's Doki vault that link to the given document with [[wiki links]] (in the body or the front matter) or relative Markdown links like [text](../folder/doc.md)."
+        description = concat!("List the documents of the user's Doki vault that link to the given document with [[wiki links]] (in the body or the front matter) or relative Markdown links like [text](../folder/doc.md). Returns path, title and updated for each.", updated_note!())
     )]
     fn backlinks(&self, Parameters(args): Parameters<PathArgs>) -> Result<String, ErrorData> {
         let rel = args.path.trim().trim_start_matches("./").to_string();
         self.inside(&rel)?;
         let from = doki_wiki::backlinks(&self.pages, &self.vault, &rel)
             .map_err(|e| failed("list the vault", e))?;
-        Ok(json!(from).to_string())
+        let out: Vec<_> = from
+            .iter()
+            .map(|rel| {
+                let title = doki_wiki::read_page(&self.pages, &self.vault, rel)
+                    .map(|p| p.title)
+                    .unwrap_or_default();
+                self.entry(rel, &title)
+            })
+            .collect();
+        Ok(serde_json::Value::Array(out).to_string())
     }
 
     #[tool(
         name = "list_documents",
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "List the documents of the user's Doki vault (path and title), optionally under one folder."
+        description = concat!("List the documents of the user's Doki vault (path, title and updated), optionally under one folder.", updated_note!())
     )]
     fn list_documents(&self, Parameters(args): Parameters<ListArgs>) -> Result<String, ErrorData> {
         let docs = doki_wiki::list_docs(&self.pages, &self.vault)
@@ -277,7 +315,7 @@ impl VaultServer {
                     .as_ref()
                     .is_none_or(|f| d.page.rel.starts_with(&format!("{f}/")))
             })
-            .map(|d| json!({ "path": d.page.rel, "title": d.page.title }))
+            .map(|d| self.entry(&d.page.rel, &d.page.title))
             .collect();
         Ok(serde_json::Value::Array(out).to_string())
     }
